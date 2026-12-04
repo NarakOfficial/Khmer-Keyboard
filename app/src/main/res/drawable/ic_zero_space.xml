@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- Partial gear on left -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,24 L35,20 L32,16 L28,17 L26,14 L26,10 L21,10 L21,14 L17,15 L14,12 L11,15 L14,18 L13,22 L9,23 L9,27 L13,28 L14,32 L11,35 L14,38 L17,35 L21,36 L21,40 L26,40 L26,36"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.6" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M23.5,25 m-5,0 a5,5 0 1,1 5,-5"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+    <!-- Pointing hand on right -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,55 L34,50 C34,47 30,44 27,40 C25,37 28,34 31,37 L34,41 L34,25 C34,22 39,22 39,25 L39,35 C41,33 44,34 44,36 C46,35 49,36 49,38 C51,37 54,39 54,42 L54,50 C54,52 52,55 50,56"
+        android:strokeColor="#000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.6" />
+</vector>
