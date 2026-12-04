@@ -12,6 +12,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : AppCompatActivity() {
 
@@ -25,7 +28,29 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
+
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+
+        val rootScrollView = findViewById<View>(R.id.rootScrollView)
+        ViewCompat.setOnApplyWindowInsetsListener(rootScrollView) { view, windowInsets ->
+            val bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(
+                bars.left,
+                bars.top,
+                bars.right,
+                maxOf(bars.bottom, ime.bottom)
+            )
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(rootScrollView)
 
         val cardInstall = findViewById<View>(R.id.cardInstallKeyboard)
         val cardActivate = findViewById<View>(R.id.cardActivateKeyboard)
@@ -36,12 +61,10 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         etTestBox = findViewById(R.id.etTestBox)
 
-        // ១. បញ្ចូលក្តារចុច (INSTALL KEYBOARD) -> បើក Keyboard Settings
         cardInstall.setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }
 
-        // ២. ដាក់ប្រើប្រាស់ (ACTIVATE KEYBOARD) -> បង្ហាញ Input Method Picker
         cardActivate.setOnClickListener {
             val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             val isEnabled = imm.enabledInputMethodList.any { it.packageName == packageName }
@@ -60,12 +83,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // ៣. របៀបប្រើប្រាស់ (USER GUIDE) -> បង្ហាញសេចក្តីណែនាំកាយវិការ
         cardGuide.setOnClickListener {
             showUserGuideDialog()
         }
 
-        // ៤. ចន្លោះមិនឃើញ (ENABLE ZERO SPACE) -> បើក/បិទ Zero-Width Space (\u200B)
         cardZeroSpace.setOnClickListener {
             val next = !isZeroSpaceEnabled()
             prefs.edit().putBoolean("enable_zero_space", next).apply()

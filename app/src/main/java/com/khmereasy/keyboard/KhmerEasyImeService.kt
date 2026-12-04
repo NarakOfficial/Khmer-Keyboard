@@ -5,6 +5,9 @@ import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardActionListener {
 
@@ -27,13 +30,33 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         view.setKeyboardScale(savedScale)
         view.setZeroSpaceEnabled(zeroSpace)
         view.listener = this
+        ViewCompat.setOnApplyWindowInsetsListener(view) { v, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            if (v.paddingLeft != insets.left || v.paddingRight != insets.right || v.paddingBottom != insets.bottom) {
+                v.setPadding(insets.left, 0, insets.right, insets.bottom)
+                v.requestLayout()
+            }
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(view)
+        updateNavigationBarAppearance(savedTheme)
         keyboardView = view
         return view
+    }
+
+    private fun updateNavigationBarAppearance(theme: KeyboardTheme) {
+        window?.window?.let { win ->
+            WindowCompat.getInsetsController(win, win.decorView).isAppearanceLightNavigationBars =
+                (theme != KeyboardTheme.ONEUI_DARK)
+        }
     }
 
     override fun onThemeChanged(theme: KeyboardTheme) {
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         prefs.edit().putString("keyboard_theme", theme.id).apply()
+        updateNavigationBarAppearance(theme)
     }
 
     override fun getSavedWords(): List<String> = customWords.toList()
@@ -60,7 +83,10 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val savedTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
         keyboardView?.setZeroSpaceEnabled(prefs.getBoolean("enable_zero_space", true))
+        keyboardView?.let { ViewCompat.requestApplyInsets(it) }
+        updateNavigationBarAppearance(savedTheme)
         refreshSuggestions()
     }
 
