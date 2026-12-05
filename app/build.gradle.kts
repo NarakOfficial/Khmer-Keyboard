@@ -1,45 +1,45 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    id("com.android.application")
+id("com.android.application")
 }
 
 android {
-    namespace = "com.khmereasy.keyboard"
-    compileSdk = 37
+namespace = "com.khmereasy.keyboard"
+compileSdk = 34
 
-    defaultConfig {
-        applicationId = "com.khmereasy.keyboard"
-        minSdk = 29
-        targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
-    }
+defaultConfig {
+applicationId = "com.khmereasy.keyboard"
+minSdk = 29
+targetSdk = 34
+versionCode = 1
+versionName = "1.0"
+}
 
-    buildTypes {
-        release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-        }
-    }
+buildTypes {
+release {
+isMinifyEnabled = false
+proguardFiles(
+getDefaultProguardFile("proguard-android-optimize.txt"),
+"proguard-rules.pro"
+)
+}
+}
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
+compileOptions {
+sourceCompatibility = JavaVersion.VERSION_17
+targetCompatibility = JavaVersion.VERSION_17
+}
 }
 
 kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
-    }
+compilerOptions {
+jvmTarget.set(JvmTarget.JVM_17)
+}
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("com.google.android.material:material:1.12.0")
+implementation("androidx.core:core-ktx:1.13.1")
+implementation("androidx.appcompat:appcompat:1.7.0")
+implementation("com.google.android.material:material:1.12.0")
 }
