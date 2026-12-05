@@ -47,7 +47,9 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         view.listener = this
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, windowInsets ->
             val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+                WindowInsetsCompat.Type.navigationBars() or
+                    WindowInsetsCompat.Type.captionBar() or
+                    WindowInsetsCompat.Type.displayCutout()
             )
             if (v.paddingLeft != insets.left || v.paddingRight != insets.right || v.paddingBottom != insets.bottom) {
                 v.setPadding(insets.left, 0, insets.right, insets.bottom)
@@ -63,6 +65,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     private fun updateNavigationBarAppearance(theme: KeyboardTheme) {
         window?.window?.let { win ->
+            WindowCompat.setDecorFitsSystemWindows(win, true)
             WindowCompat.getInsetsController(win, win.decorView).isAppearanceLightNavigationBars =
                 (theme != KeyboardTheme.ONEUI_DARK)
         }
@@ -114,7 +117,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         keyboardView?.setVibrationEnabled(prefs.getBoolean("enable_vibration", true))
         keyboardView?.let { ViewCompat.requestApplyInsets(it) }
         updateNavigationBarAppearance(savedTheme)
-        refreshSuggestions()
+        keyboardView?.updateSuggestions(emptyList())
     }
 
     private fun recordWordUsage(rawWord: String, weight: Int = 1) {
@@ -162,6 +165,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     override fun onEnter() {
         recordCurrentWordBeforeCursor()
+        keyboardView?.updateSuggestions(emptyList())
         val ic = currentInputConnection ?: return
         val info = currentInputEditorInfo
         if (info != null && (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0) {
@@ -208,6 +212,10 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
         val fragment = before.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
+        if (fragment.isEmpty()) {
+            keyboardView?.updateSuggestions(emptyList())
+            return
+        }
         val isLatin = fragment.any { it in 'a'..'z' || it in 'A'..'Z' }
         val mode = if (isLatin) KeyboardMode.ENGLISH else KeyboardMode.KHMER
         keyboardView?.updateSuggestions(KhmerFlickLayout.suggestWords(fragment, mode, customWords, wordFreq))

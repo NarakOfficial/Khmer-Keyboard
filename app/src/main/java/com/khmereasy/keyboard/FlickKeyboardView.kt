@@ -56,7 +56,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
     private var activeEmojiCatIndex: Int = 0
     private var emojiPageOffset: Int = 0
-    private var suggestions: List<String> = listOf("សួស្តី", "អរគុណ", "ខ្ញុំ", "បាទ")
+    private var suggestions: List<String> = emptyList()
     private val clipboardHistory = mutableListOf<String>()
 
     private val density = resources.displayMetrics.density
@@ -374,8 +374,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             } else if (kr.key.bottom != null && kr.key.role == KeyRole.CHARACTER) {
                 canvas.drawText(kr.key.top, kr.rect.centerX(), kr.rect.top + 19f * density, topCharPaint)
                 canvas.drawText(kr.key.bottom, kr.rect.centerX(), kr.rect.bottom - 6.5f * density, bottomCharPaint)
-            } else if (kr.key.role == KeyRole.SPACE_CENTER && mode == KeyboardMode.KHMER) {
-                val spaceLabel = if (zeroSpaceEnabled) "ខ្មែរ (↑ZWSP)" else "ខ្មែរ"
+            } else if (kr.key.role == KeyRole.SPACE_CENTER) {
+                val spaceLabel = if (mode == KeyboardMode.ENGLISH || (mode == KeyboardMode.SYMBOLS && previousLang == KeyboardMode.ENGLISH)) "Space" else "ដកឃ្លា"
                 val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
                 canvas.drawText(spaceLabel, kr.rect.centerX(), y, topCharPaint)
             } else {

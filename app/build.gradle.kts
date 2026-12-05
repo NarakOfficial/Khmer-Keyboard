@@ -2,16 +2,17 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
 }
 
 android {
     namespace = "com.khmereasy.keyboard"
-    compileSdk = 37
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.khmereasy.keyboard"
         minSdk = 29
-        targetSdk = 37
+        targetSdk = 34
         versionCode = 1
         versionName = "1.0"
     }

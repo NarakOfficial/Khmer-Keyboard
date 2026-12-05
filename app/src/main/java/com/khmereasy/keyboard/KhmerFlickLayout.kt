@@ -179,7 +179,7 @@ object KhmerFlickLayout {
         DualFlickKey("act_emoji", "☺", role = KeyRole.EMOJI_TOGGLE, weight = 0.95f),
         DualFlickKey("act_lang", "🌐", role = KeyRole.LANGUAGE_TOGGLE, weight = 0.95f),
         DualFlickKey("sp_left", "?", if (mode == KeyboardMode.ENGLISH) "!" else "រ៉", role = KeyRole.SPACE_LEFT_PUNCT, weight = 0.85f),
-        DualFlickKey("sp_mid", if (mode == KeyboardMode.ENGLISH) "ENGLISH" else "ខ្មែរ", "\u200B", role = KeyRole.SPACE_CENTER, weight = 2.9f),
+        DualFlickKey("sp_mid", if (mode == KeyboardMode.ENGLISH) "Space" else "ដកឃ្លា", "\u200B", role = KeyRole.SPACE_CENTER, weight = 2.9f),
         DualFlickKey("sp_right", if (mode == KeyboardMode.ENGLISH) "." else "។", if (mode == KeyboardMode.ENGLISH) ":" else "រាំ", role = KeyRole.SPACE_RIGHT_PUNCT, weight = 0.85f),
         DualFlickKey("act_del", "⌫", role = KeyRole.BACKSPACE, weight = 1.2f),
         DualFlickKey("act_enter", "↵", role = KeyRole.ENTER, weight = 1.2f)
@@ -350,43 +350,35 @@ object KhmerFlickLayout {
         "where", "who", "why", "will", "with", "work", "world", "would", "year", "your"
     )
 
-    private val defaultKhmerTopWords: List<String> = listOf(
-        "សួស្តី", "អរគុណ", "ខ្ញុំ", "បាទ", "សុខសប្បាយ", "អ្នក", "មាន", "ទៅ"
-    )
-
-    private val defaultEnglishTopWords: List<String> = listOf(
-        "Hello", "Thanks", "Khmer", "Good"
-    )
-
     fun suggestWords(
         prefix: String,
         mode: KeyboardMode,
         customWords: Set<String> = emptySet(),
         wordFreq: Map<String, Int> = emptyMap()
     ): List<String> {
+        if (prefix.isEmpty()) return emptyList()
+
         fun rank(candidates: List<String>): List<String> {
             val unique = candidates.distinct()
             val indexMap = HashMap<String, Int>(unique.size)
             unique.forEachIndexed { idx, w -> indexMap[w] = idx }
             return unique.sortedWith(
-                compareByDescending<String> { wordFreq[it] ?: 0 }
-                    .thenByDescending { if (customWords.contains(it)) 1 else 0 }
+                compareByDescending<String> { if (customWords.contains(it)) 1 else 0 }
+                    .thenByDescending { wordFreq[it] ?: 0 }
                     .thenBy { indexMap[it] ?: 0 }
             ).take(4)
         }
 
         if (mode == KeyboardMode.ENGLISH) {
             val freqKeys = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
-            val pool = (freqKeys + customWords + defaultEnglishTopWords + englishDictionary).distinct()
-            if (prefix.isEmpty()) return rank(pool)
+            val pool = (customWords.toList() + freqKeys + englishDictionary).distinct()
             val prefixMatches = pool.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) }
             if (prefixMatches.isNotEmpty()) return rank(prefixMatches)
             return rank(pool.filter { it.contains(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) })
         }
 
         val freqKhKeys = wordFreq.keys.filter { k -> k.none { it in 'a'..'z' || it in 'A'..'Z' } }
-        val pool = (freqKhKeys + customWords + defaultKhmerTopWords + khmerDictionary).distinct()
-        if (prefix.isEmpty()) return rank(pool)
+        val pool = (customWords.toList() + freqKhKeys + khmerDictionary).distinct()
         val matches = pool.filter { it.startsWith(prefix) && it != prefix }
         if (matches.isNotEmpty()) return rank(matches)
         return rank(pool.filter { it.contains(prefix) && it != prefix })
