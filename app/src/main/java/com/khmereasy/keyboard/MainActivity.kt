@@ -94,7 +94,7 @@ class MainActivity : AppCompatActivity() {
             updateStatusText()
             Toast.makeText(
                 this,
-                if (next) "បានបើក ចន្លោះមិនឃើញ (Zero Space)" else "បានបិទ ចន្លោះមិនឃើញ",
+                if (next) "បានបើក ចន្លោះមិនឃើញ (អូស Space ឡើងលើ)" else "បានបិទ ចន្លោះមិនឃើញ",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -109,7 +109,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isZeroSpaceEnabled(): Boolean =
-        prefs.getBoolean("enable_zero_space", true)
+        prefs.getBoolean("enable_zero_space", false)
 
     private fun updateZeroSpaceCheckbox(enabled: Boolean) {
         ivZeroSpaceCheckbox.setImageResource(
@@ -128,7 +128,7 @@ class MainActivity : AppCompatActivity() {
             isEnabled -> "ស្ថានភាព៖ បានបញ្ចូលរួចរាល់ — ចុច 'ដាក់ប្រើប្រាស់' ដើម្បីជ្រើសរើស!"
             else -> "ស្ថានភាព៖ សូមចុច 'បញ្ចូលក្តារចុច' ជាមុនសិន"
         }
-        val zeroLine = if (isZeroSpaceEnabled()) "ចន្លោះមិនឃើញ (ZWSP)៖ បើក" else "ចន្លោះមិនឃើញ (ZWSP)៖ បិទ"
+        val zeroLine = if (isZeroSpaceEnabled()) "ចន្លោះមិនឃើញ (ZWSP)៖ បើក (អូស Space ឡើងលើ)" else "ចន្លោះមិនឃើញ (ZWSP)៖ បិទ"
         tvStatus.text = "$imeLine\n$zeroLine"
     }
 
@@ -136,14 +136,15 @@ class MainActivity : AppCompatActivity() {
         val guide = """
             • ចុចធម្មតា (Tap) = វាយអក្សរខាងលើ
             • អូសចុះក្រោម (Flick Down) = វាយអក្សរខាងក្រោម
+            • ចុច Space ម្ដង = ដកឃ្លាធម្មតា (Space)
+            • អូស Space ឡើងលើ = ដាក់ចន្លោះមិនឃើញ (\u200B) ពេលបើក Zero Space
             • អូស Space ទៅឆ្វេង ឬស្ដាំ = ប្ដូរភាសា (ខ្មែរ ↔ ENGLISH)
-            • ចន្លោះមិនឃើញ (Zero Space) = ចុច Space ដាក់ចន្លោះមិនឃើញ (\u200B) · អូស Space ឡើងលើដាក់ដកឃ្លាធម្មតា
             • ចុចលឿនលើ Space ២ដង = រក្សាទុកពាក្យដែលបានវាយ
             • អូសលើផ្ទៃ Keyboard ទៅឆ្វេង = លុបអក្សរ ១ តួ
             • អូស ? ឡើងលើ = រ៉ | អូស ។ ឡើងលើ = រាំ
             • ម្រាមពីរអូសឡើង/ចុះ = បើក/បិទ ជួរលេខ
             • សង្កត់យូរលើ ... (ជាប់ Emoji) = ប្ដូររចនាបថពណ៌ (Theme)
-            • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = Clipboard, លុបពាក្យរក្សាទុក, ទំហំ Keyboard
+            • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = Clipboard, ពាក្យរក្សាទុក, ទំហំ, សំឡេង & រំញ័រ
         """.trimIndent()
 
         AlertDialog.Builder(this)

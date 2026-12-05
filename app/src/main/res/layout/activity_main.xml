@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootScrollView"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/surface_bg"
+    android:clipToPadding="false"
     android:fillViewport="true">
 
     <LinearLayout
@@ -27,7 +29,6 @@
             android:textColor="@color/text_secondary"
             android:textSize="13.5sp" />
 
-        <!-- Row 1: Install Keyboard + Activate Keyboard -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -35,7 +36,6 @@
             android:orientation="horizontal"
             android:weightSum="2">
 
-            <!-- Card 1: បញ្ចូលក្តារចុច / INSTALL KEYBOARD -->
             <LinearLayout
                 android:id="@+id/cardInstallKeyboard"
                 android:layout_width="0dp"
@@ -76,7 +76,6 @@
                     android:textSize="11.5sp" />
             </LinearLayout>
 
-            <!-- Card 2: ដាក់ប្រើប្រាស់ / ACTIVATE KEYBOARD -->
             <LinearLayout
                 android:id="@+id/cardActivateKeyboard"
                 android:layout_width="0dp"
@@ -118,7 +117,6 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Row 2: User Guide + Enable Zero Space -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -126,7 +124,6 @@
             android:orientation="horizontal"
             android:weightSum="2">
 
-            <!-- Card 3: របៀបប្រើប្រាស់ / USER GUIDE -->
             <LinearLayout
                 android:id="@+id/cardUserGuide"
                 android:layout_width="0dp"
@@ -167,7 +164,6 @@
                     android:textSize="11.5sp" />
             </LinearLayout>
 
-            <!-- Card 4: ចន្លោះមិនឃើញ / ENABLE ZERO SPACE -->
             <FrameLayout
                 android:id="@+id/cardZeroSpace"
                 android:layout_width="0dp"
@@ -226,7 +222,7 @@
             android:id="@+id/tvStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="16dp"
             android:background="@drawable/bg_card_oneui"
             android:padding="14dp"
             android:textColor="@color/text_primary"
@@ -235,7 +231,7 @@
         <EditText
             android:id="@+id/etTestBox"
             android:layout_width="match_parent"
-            android:layout_height="140dp"
+            android:layout_height="130dp"
             android:layout_marginTop="14dp"
             android:background="@drawable/bg_card_oneui"
             android:gravity="top|start"
@@ -244,5 +240,17 @@
             android:padding="14dp"
             android:textColor="@color/text_primary"
             android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/tvCreatorCredit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:layout_marginBottom="8dp"
+            android:gravity="center"
+            android:text="@string/creator_credit"
+            android:textColor="@color/text_secondary"
+            android:textSize="13.5sp"
+            android:textStyle="bold" />
     </LinearLayout>
 </ScrollView>

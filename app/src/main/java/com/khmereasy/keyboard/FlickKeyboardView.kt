@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
@@ -36,6 +37,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun onDeleteSavedWord(word: String)
         fun onClearSavedWords()
         fun onKeyboardScaleChanged(scale: Float)
+        fun onSoundEnabledChanged(enabled: Boolean)
+        fun onVibrationEnabledChanged(enabled: Boolean)
     }
 
     var listener: OnKeyboardActionListener? = null
@@ -45,7 +48,12 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var currentTheme: KeyboardTheme = KeyboardTheme.ONEUI_LIGHT
     private var keyHeightScale: Float = 1.0f
     private var showNumberRow: Boolean = true
-    private var zeroSpaceEnabled: Boolean = true
+    private var zeroSpaceEnabled: Boolean = false
+    private var soundEnabled: Boolean = true
+    private var vibrationEnabled: Boolean = true
+    private val audioManager by lazy {
+        context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }
     private var activeEmojiCatIndex: Int = 0
     private var emojiPageOffset: Int = 0
     private var suggestions: List<String> = listOf("សួស្តី", "អរគុណ", "ខ្ញុំ", "បាទ")
@@ -191,6 +199,30 @@ class FlickKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    fun setSoundEnabled(enabled: Boolean) {
+        soundEnabled = enabled
+    }
+
+    fun setVibrationEnabled(enabled: Boolean) {
+        vibrationEnabled = enabled
+        isHapticFeedbackEnabled = enabled
+    }
+
+    private fun triggerKeyFeedback(role: KeyRole? = null) {
+        if (vibrationEnabled) {
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+        if (soundEnabled) {
+            val fx = when (role) {
+                KeyRole.BACKSPACE -> AudioManager.FX_KEYPRESS_DELETE
+                KeyRole.ENTER -> AudioManager.FX_KEYPRESS_RETURN
+                KeyRole.SPACE_CENTER -> AudioManager.FX_KEYPRESS_SPACEBAR
+                else -> AudioManager.FX_KEYPRESS_STANDARD
+            }
+            audioManager?.playSoundEffect(fx)
+        }
+    }
+
     fun updateSuggestions(words: List<String>) {
         suggestions = words
         buildLayoutRects()
@@ -230,7 +262,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val rowCount = if (showNumberRow) 5 else 4
-        val desiredH = (rowCount * 52f * density * keyHeightScale + suggestionBarHeightPx + 14f * density).toInt()
+        val desiredH = (rowCount * 52f * density * keyHeightScale + suggestionBarHeightPx + 14f * density).toInt() + paddingTop + paddingBottom
         setMeasuredDimension(w, resolveSize(desiredH, heightMeasureSpec))
     }
 
@@ -239,35 +271,57 @@ class FlickKeyboardView @JvmOverloads constructor(
         buildLayoutRects()
     }
 
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        buildLayoutRects()
+    }
+
     private fun buildLayoutRects() {
         keyRects.clear()
         suggestionRects.clear()
         if (width <= 0 || height <= 0) return
 
+        val leftInset = paddingLeft.toFloat()
+        val rightInset = paddingRight.toFloat()
+        val topInset = paddingTop.toFloat()
+        val bottomInset = paddingBottom.toFloat()
+
         val padH = 5f * density
-        val usableW = width - padH * 2f
+        val contentLeft = leftInset + padH
+        val contentRight = (width - rightInset - padH).coerceAtLeast(contentLeft + 1f)
+        val usableW = (contentRight - contentLeft).coerceAtLeast(1f)
 
         val settingsW = 38f * density
-        settingsBtnRect.set(padH, 4f * density, padH + settingsW, suggestionBarHeightPx - 4f * density)
+        settingsBtnRect.set(
+            contentLeft,
+            topInset + 4f * density,
+            contentLeft + settingsW,
+            topInset + suggestionBarHeightPx - 4f * density
+        )
 
-        val sugStart = padH + settingsW + 4f * density
-        val sugUsableW = (width - padH - sugStart).coerceAtLeast(1f)
+        val sugStart = contentLeft + settingsW + 4f * density
+        val sugUsableW = (contentRight - sugStart).coerceAtLeast(1f)
         val sugCount = suggestions.size.coerceAtLeast(1)
         val sugW = sugUsableW / sugCount
         suggestions.forEachIndexed { idx, word ->
             suggestionRects.add(
-                word to RectF(sugStart + idx * sugW, 2f * density, sugStart + (idx + 1) * sugW, suggestionBarHeightPx - 2f * density)
+                word to RectF(
+                    sugStart + idx * sugW,
+                    topInset + 2f * density,
+                    sugStart + (idx + 1) * sugW,
+                    topInset + suggestionBarHeightPx - 2f * density
+                )
             )
         }
 
         val rows = buildRows()
-        val kbTop = suggestionBarHeightPx + 5f * density
-        val kbHeight = height - kbTop - 8f * density
+        val kbTop = topInset + suggestionBarHeightPx + 5f * density
+        val kbHeight = (height - bottomInset - kbTop - 8f * density).coerceAtLeast(1f)
         val rowH = kbHeight / rows.size
 
         rows.forEachIndexed { rIdx, row ->
             val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat()
-            var cursorX = padH
+            var cursorX = contentLeft
             val top = kbTop + rIdx * rowH + keyGapPx / 2f
             val bottom = kbTop + (rIdx + 1) * rowH - keyGapPx / 2f
 
@@ -283,7 +337,8 @@ class FlickKeyboardView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
-        canvas.drawRect(0f, 0f, width.toFloat(), suggestionBarHeightPx, toolbarPaint)
+        val topInset = paddingTop.toFloat()
+        canvas.drawRect(0f, topInset, width.toFloat(), topInset + suggestionBarHeightPx, toolbarPaint)
 
         canvas.drawRoundRect(settingsBtnRect, 8f * density, 8f * density, actionKeyPaint)
         val settingsY = settingsBtnRect.centerY() - (suggestionPaint.descent() + suggestionPaint.ascent()) / 2f
@@ -319,6 +374,10 @@ class FlickKeyboardView @JvmOverloads constructor(
             } else if (kr.key.bottom != null && kr.key.role == KeyRole.CHARACTER) {
                 canvas.drawText(kr.key.top, kr.rect.centerX(), kr.rect.top + 19f * density, topCharPaint)
                 canvas.drawText(kr.key.bottom, kr.rect.centerX(), kr.rect.bottom - 6.5f * density, bottomCharPaint)
+            } else if (kr.key.role == KeyRole.SPACE_CENTER && mode == KeyboardMode.KHMER) {
+                val spaceLabel = if (zeroSpaceEnabled) "ខ្មែរ (↑ZWSP)" else "ខ្មែរ"
+                val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
+                canvas.drawText(spaceLabel, kr.rect.centerX(), y, topCharPaint)
             } else {
                 val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
                 canvas.drawText(kr.key.top, kr.rect.centerX(), y, topCharPaint)
@@ -365,13 +424,13 @@ class FlickKeyboardView @JvmOverloads constructor(
                 val x = event.x
                 val y = event.y
                 if (settingsBtnRect.contains(x, y)) {
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    triggerKeyFeedback(null)
                     showSettingsPopup()
                     return true
                 }
                 val sug = suggestionRects.firstOrNull { it.second.contains(x, y) }
                 if (sug != null) {
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    triggerKeyFeedback(null)
                     listener?.onApplySuggestion(sug.first)
                     return true
                 }
@@ -381,7 +440,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 dragState = DragState.TAP
                 downX = x
                 downY = y
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                triggerKeyFeedback(hit.key.role)
 
                 if (hit.key.role == KeyRole.BACKSPACE) {
                     listener?.onBackspace()
@@ -415,7 +474,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             DragState.SWIPE_LANG -> showPreview(current, "ខ្មែរ ↔ EN", isAccent = true)
                             DragState.FLICK_UP -> showPreview(
                                 current,
-                                if (mode != KeyboardMode.ENGLISH && zeroSpaceEnabled) "Space" else "ZWSP",
+                                if (mode != KeyboardMode.ENGLISH && zeroSpaceEnabled) "ZWSP" else "Space",
                                 isAccent = true
                             )
                             else -> dismissPreview()
@@ -509,7 +568,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 buildLayoutRects()
                             }
                             DragState.FLICK_UP -> {
-                                val out = if (mode != KeyboardMode.ENGLISH && zeroSpaceEnabled) " " else "\u200B"
+                                val out = if (mode != KeyboardMode.ENGLISH && zeroSpaceEnabled) "\u200B" else " "
                                 listener?.onCommitText(out)
                             }
                             else -> {
@@ -519,8 +578,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                     listener?.onSaveLastWord()
                                 } else {
                                     lastSpaceTapMs = now
-                                    val out = if (mode != KeyboardMode.ENGLISH && zeroSpaceEnabled) "\u200B" else " "
-                                    listener?.onCommitText(out)
+                                    listener?.onCommitText(" ")
                                 }
                             }
                         }
@@ -727,10 +785,21 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         var activeTab = 0
         val tabBar = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val quickToggleBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+                bottomMargin = (4 * density).toInt()
+            }
+        }
         val bodyContainer = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                (170 * density).toInt()
+                0,
+                1f
             )
         }
         val bodyList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -738,6 +807,55 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         val tabTitles = listOf("Clipboard", "ពាក្យរក្សាទុក", "ទំហំ")
         val tabViews = mutableListOf<TextView>()
+
+        fun buildQuickToggle(label: String, isOn: Boolean, marginEndPx: Int, onClickToggle: () -> Unit): LinearLayout {
+            val pillRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = marginEndPx
+                }
+                setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                background = GradientDrawable().apply {
+                    setColor(if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.parseColor("#2C303A") else Color.parseColor("#F1F5F9"))
+                    cornerRadius = 8f * density
+                }
+                setOnClickListener { onClickToggle() }
+            }
+            pillRow.addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = label
+                textSize = 11.5f
+                setTextColor(if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE else Color.BLACK)
+            })
+            pillRow.addView(TextView(context).apply {
+                text = if (isOn) "បើក" else "បិទ"
+                textSize = 10.5f
+                setTextColor(Color.WHITE)
+                setPadding((7 * density).toInt(), (2 * density).toInt(), (7 * density).toInt(), (2 * density).toInt())
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(if (isOn) "#1A73E8" else "#94A3B8"))
+                    cornerRadius = 9f * density
+                }
+            })
+            return pillRow
+        }
+
+        fun renderQuickToggles() {
+            quickToggleBar.removeAllViews()
+            quickToggleBar.addView(buildQuickToggle("សំឡេងចុច", soundEnabled, (4 * density).toInt()) {
+                val next = !soundEnabled
+                setSoundEnabled(next)
+                listener?.onSoundEnabledChanged(next)
+                renderQuickToggles()
+            })
+            quickToggleBar.addView(buildQuickToggle("រំញ័រពេលចុច", vibrationEnabled, 0) {
+                val next = !vibrationEnabled
+                setVibrationEnabled(next)
+                listener?.onVibrationEnabledChanged(next)
+                renderQuickToggles()
+            })
+        }
 
         fun renderBody() {
             bodyList.removeAllViews()
@@ -804,16 +922,16 @@ class FlickKeyboardView @JvmOverloads constructor(
                     if (saved.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
                             text = "មិនទាន់មានពាក្យរក្សាទុកទេ"
-                            textSize = 13f
-                            setPadding((8 * density).toInt(), (16 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            textSize = 12.5f
+                            setPadding((8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
                             setTextColor(Color.parseColor("#64748B"))
                         })
                     } else {
                         bodyList.addView(TextView(context).apply {
-                            text = "លុបពាក្យទាំងអស់"
+                            text = "លុបពាក្យរក្សាទុកទាំងអស់"
                             textSize = 12.5f
                             setTextColor(Color.parseColor("#DC2626"))
-                            setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
                             setOnClickListener {
                                 listener?.onClearSavedWords()
                                 renderBody()
@@ -823,7 +941,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             val row = LinearLayout(context).apply {
                                 orientation = LinearLayout.HORIZONTAL
                                 gravity = Gravity.CENTER_VERTICAL
-                                setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                                setPadding((8 * density).toInt(), (7 * density).toInt(), (8 * density).toInt(), (7 * density).toInt())
                             }
                             row.addView(TextView(context).apply {
                                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -896,11 +1014,13 @@ class FlickKeyboardView @JvmOverloads constructor(
         })
 
         root.addView(tabBar)
+        root.addView(quickToggleBar)
         root.addView(bodyContainer)
+        renderQuickToggles()
         renderBody()
 
         val popupW = (width - 16f * density).toInt().coerceAtLeast(240)
-        val popupH = (224 * density).toInt()
+        val popupH = (242 * density).toInt()
         val popup = PopupWindow(root, popupW, popupH, false).apply {
             isTouchable = true
             isOutsideTouchable = true
@@ -908,7 +1028,12 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         val loc = IntArray(2)
         getLocationInWindow(loc)
-        popup.showAtLocation(this, Gravity.NO_GRAVITY, loc[0] + (8 * density).toInt(), (loc[1] + suggestionBarHeightPx + 4f * density).toInt())
+        popup.showAtLocation(
+            this,
+            Gravity.NO_GRAVITY,
+            loc[0] + paddingLeft + (8 * density).toInt(),
+            (loc[1] + paddingTop + suggestionBarHeightPx + 4f * density).toInt()
+        )
         settingsPopup = popup
     }
 }

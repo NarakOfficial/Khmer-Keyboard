@@ -276,21 +276,119 @@ object KhmerFlickLayout {
     )
 
     val khmerDictionary: List<String> = listOf(
-        "សួស្តី", "សុខសប្បាយ", "អរគុណ", "អរគុណច្រើន", "ខ្ញុំ", "អ្នក", "យើង",
-        "កម្ពុជា", "ភ្នំពេញ", "សៀមរាប", "ភាសាខ្មែរ", "ក្តារចុច", "ទូរស័ព្ទ",
-        "កម្មវិធី", "ស្រលាញ់", "បាទ", "ចាស", "ទេ", "កំពុង", "ធ្វើការ",
-        "ប្រទេស", "មិត្តភក្តិ", "គ្រួសារ", "ងាយស្រួល", "ល្អណាស់", "ថ្ងៃនេះ",
-        "សំណាងល្អ", "រ៉", "រាំ", "មិនអីទេ"
+        // ក
+        "កំពុង", "ការងារ", "ក៏", "កើត", "កាន់", "កូន", "កម្ពុជា", "ក្តារចុច", "កម្មវិធី", "កន្លែង", "កុំ",
+        // ខ
+        "ខ្ញុំ", "ខែ", "ខ្លាំង", "ខ្លួន", "ខុស", "ខាង", "ខ្មែរ", "ខ្ញុំបាទ", "ខំប្រឹង",
+        // គ
+        "គាត់", "គេ", "គឺ", "គិត", "គ្រួសារ", "គ្នា", "គ្រប់", "គួរ", "គោរព",
+        // ង
+        "ងាយស្រួល", "ងើប", "ងងឹត",
+        // ច
+        "ចង់", "ចាស", "ចូល", "ច្រើន", "ចុច", "ចាំ", "ច្បាស់", "ចាប់ផ្តើម", "ចេញ", "ចិត្ត",
+        // ឆ
+        "ឆាប់", "ឆ្ងាញ់", "ឆ្លើយ", "ឆ្នាំ",
+        // ជ
+        "ជា", "ជាមួយ", "ជួយ", "ជួប", "ជម្រាបសួរ", "ជិត", "ជ្រើសរើស", "ជាង",
+        // ឈ
+        "ឈ្មោះ", "ឈប់", "ឈឺ",
+        // ញ
+        "ញ៉ាំ", "ញញឹម", "ញឹកញាប់",
+        // ដ
+        "ដោយ", "ដែល", "ដឹង", "ដូច", "ដើម្បី", "ដើរ", "ដល់", "ដាក់", "ដោះស្រាយ",
+        // ត
+        "ទៅ", "តើ", "ត្រូវ", "តែ", "តូច", "ត្រឡប់", "ត្រូវហើយ", "តម្លៃ", "តាម",
+        // ថ
+        "ថ្ងៃនេះ", "ថ្ងៃ", "ថ្មី", "ថ្ងៃស្អែក", "ថ្លៃ", "ថែម", "ថត",
+        // ទ
+        "ទូរស័ព្ទ", "ទាំងអស់", "ទីនេះ", "ទៀត", "ទិញ", "ទទួល", "ទឹក", "ទុក", "ទាំង",
+        // ធ
+        "ធ្វើ", "ធ្វើការ", "ធំ", "ធម្មតា", "ធ្លាប់",
+        // ន
+        "នេះ", "នោះ", "នៅ", "នឹង", "នាង", "នាងខ្ញុំ", "នាក់", "និយាយ", "នាំ",
+        // ប
+        "បាទ", "បាន", "បង", "ប្អូន", "ប៉ុន្មាន", "បន្តិច", "បើក", "បិទ", "ប្រទេស", "ប្រើប្រាស់", "ប្រាប់", "បច្ចេកវិទ្យា", "បាត់ដំបង",
+        // ផ
+        "ផ្ទះ", "ផង", "ផ្សេង", "ផ្លូវ", "ផ្តល់",
+        // ព
+        "ពេល", "ពី", "ពិត", "ព្រោះ", "ពួកយើង", "ពាក្យ", "ពេញ", "ព្រឹក", "ព័ត៌មាន",
+        // ភ
+        "ភ្នំពេញ", "ភាសាខ្មែរ", "ភ្លេច", "ភ្លាម", "ភ្ជាប់",
+        // ម
+        "មាន", "មិន", "មក", "មួយ", "ម៉ោង", "មនុស្ស", "មិត្តភក្តិ", "មិនអីទេ", "មើល", "ម្តង", "ម្ហូប",
+        // យ
+        "យើង", "យក", "យល់", "យូរ", "យ៉ាងណា", "យប់",
+        // រ
+        "របស់", "រួច", "រៀន", "រក", "រស់នៅ", "រហូត", "រ៉", "រាំ", "រីករាយ", "រក្សាទុក", "រៀនសូត្រ",
+        // ល
+        "ល្អ", "លេង", "លុយ", "លឿន", "ល្អណាស់", "លើ", "លុប", "ល្ងាច", "ស្អាត",
+        // វ
+        "វា", "វាយ", "វិញ", "វេលា", "វីដេអូ",
+        // ស
+        "សួស្តី", "សុខសប្បាយ", "ស្រលាញ់", "សូម", "សប្បាយ", "សំខាន់", "សាលារៀន", "សំណាងល្អ", "សៀមរាប", "ស្គាល់", "សុំទោស",
+        // ហ
+        "ហើយ", "ហៅ", "ហេតុអ្វី", "ហ្នឹង", "ហាង", "ហាត់",
+        // ឡ
+        "ឡើង", "ឡាន",
+        // អ & ស្រៈពេញតួ
+        "អរគុណ", "អ្នក", "អរគុណច្រើន", "អ្វី", "អាច", "អត់", "អស់", "អនុញ្ញាត", "អាហារ",
+        "ឥឡូវ", "ឧទាហរណ៍", "ឯកសារ", "ឱកាស"
     )
 
-    fun suggestWords(prefix: String, mode: KeyboardMode, customWords: Set<String> = emptySet()): List<String> {
-        if (mode == KeyboardMode.ENGLISH) {
-            val pool = (customWords + listOf("Hello", "Khmer", "Easy", "Android", "One UI")).distinct()
-            return if (prefix.isEmpty()) pool.take(4)
-            else pool.filter { it.startsWith(prefix, ignoreCase = true) }.take(4)
+    val englishDictionary: List<String> = listOf(
+        "the", "to", "and", "you", "that", "it", "for", "is", "in", "on",
+        "hello", "thanks", "good", "morning", "night", "please", "sorry", "ok", "yes", "no",
+        "Khmer", "Keyboard", "Easy", "Cambodia", "Phnom Penh", "Android", "One UI",
+        "about", "all", "also", "app", "are", "back", "be", "because", "best", "but",
+        "can", "come", "day", "do", "done", "email", "english", "family", "fine", "friend",
+        "from", "get", "go", "great", "happy", "have", "help", "here", "home", "how",
+        "just", "know", "like", "love", "make", "me", "message", "more", "my", "name",
+        "need", "new", "nice", "now", "one", "open", "our", "out", "people", "phone",
+        "really", "right", "save", "see", "send", "so", "some", "soon", "start", "sure",
+        "take", "talk", "tell", "thank", "there", "they", "think", "this", "time", "today",
+        "tomorrow", "up", "use", "very", "want", "way", "we", "well", "what", "when",
+        "where", "who", "why", "will", "with", "work", "world", "would", "year", "your"
+    )
+
+    private val defaultKhmerTopWords: List<String> = listOf(
+        "សួស្តី", "អរគុណ", "ខ្ញុំ", "បាទ", "សុខសប្បាយ", "អ្នក", "មាន", "ទៅ"
+    )
+
+    private val defaultEnglishTopWords: List<String> = listOf(
+        "Hello", "Thanks", "Khmer", "Good"
+    )
+
+    fun suggestWords(
+        prefix: String,
+        mode: KeyboardMode,
+        customWords: Set<String> = emptySet(),
+        wordFreq: Map<String, Int> = emptyMap()
+    ): List<String> {
+        fun rank(candidates: List<String>): List<String> {
+            val unique = candidates.distinct()
+            val indexMap = HashMap<String, Int>(unique.size)
+            unique.forEachIndexed { idx, w -> indexMap[w] = idx }
+            return unique.sortedWith(
+                compareByDescending<String> { wordFreq[it] ?: 0 }
+                    .thenByDescending { if (customWords.contains(it)) 1 else 0 }
+                    .thenBy { indexMap[it] ?: 0 }
+            ).take(4)
         }
-        val pool = (customWords + khmerDictionary).distinct()
-        if (prefix.isEmpty()) return pool.take(4)
-        return pool.filter { it.startsWith(prefix) && it != prefix }.take(4)
+
+        if (mode == KeyboardMode.ENGLISH) {
+            val freqKeys = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
+            val pool = (freqKeys + customWords + defaultEnglishTopWords + englishDictionary).distinct()
+            if (prefix.isEmpty()) return rank(pool)
+            val prefixMatches = pool.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) }
+            if (prefixMatches.isNotEmpty()) return rank(prefixMatches)
+            return rank(pool.filter { it.contains(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) })
+        }
+
+        val freqKhKeys = wordFreq.keys.filter { k -> k.none { it in 'a'..'z' || it in 'A'..'Z' } }
+        val pool = (freqKhKeys + customWords + defaultKhmerTopWords + khmerDictionary).distinct()
+        if (prefix.isEmpty()) return rank(pool)
+        val matches = pool.filter { it.startsWith(prefix) && it != prefix }
+        if (matches.isNotEmpty()) return rank(matches)
+        return rank(pool.filter { it.contains(prefix) && it != prefix })
     }
 }
