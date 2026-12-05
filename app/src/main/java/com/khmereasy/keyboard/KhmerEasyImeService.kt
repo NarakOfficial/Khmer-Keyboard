@@ -35,15 +35,27 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         val savedTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
         val savedScale = prefs.getFloat("keyboard_scale", 1.0f)
+        val cornerDp = prefs.getFloat("key_corner_dp", 11f)
+        val textScale = prefs.getFloat("key_text_scale", 1.0f)
         val zeroSpace = prefs.getBoolean("enable_zero_space", false)
         val soundOn = prefs.getBoolean("enable_sound", true)
+        val soundProfile = KeyboardSoundProfile.fromId(prefs.getString("keyboard_sound_profile", null))
+        val soundVolume = prefs.getFloat("sound_volume", 0.75f)
         val vibrationOn = prefs.getBoolean("enable_vibration", true)
+        val enAutoSpell = prefs.getBoolean("enable_en_auto_spell", true)
+        val showNumbers = prefs.getBoolean("show_number_row", true)
         val view = FlickKeyboardView(this)
         view.setTheme(savedTheme)
         view.setKeyboardScale(savedScale)
+        view.setKeyCornerRadiusDp(cornerDp)
+        view.setKeyTextScale(textScale)
         view.setZeroSpaceEnabled(zeroSpace)
         view.setSoundEnabled(soundOn)
+        view.setSoundProfile(soundProfile)
+        view.setSoundVolume(soundVolume)
         view.setVibrationEnabled(vibrationOn)
+        view.setEnglishAutoSpellEnabled(enAutoSpell)
+        view.setNumberRowVisible(showNumbers)
         view.listener = this
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, windowInsets ->
             val insets = windowInsets.getInsets(
@@ -98,9 +110,29 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         prefs.edit().putFloat("keyboard_scale", scale).apply()
     }
 
+    override fun onKeyCornerRadiusChanged(dp: Float) {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putFloat("key_corner_dp", dp).apply()
+    }
+
+    override fun onKeyTextScaleChanged(scale: Float) {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putFloat("key_text_scale", scale).apply()
+    }
+
     override fun onSoundEnabledChanged(enabled: Boolean) {
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         prefs.edit().putBoolean("enable_sound", enabled).apply()
+    }
+
+    override fun onSoundProfileChanged(profile: KeyboardSoundProfile) {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("keyboard_sound_profile", profile.id).apply()
+    }
+
+    override fun onSoundVolumeChanged(volume: Float) {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putFloat("sound_volume", volume).apply()
     }
 
     override fun onVibrationEnabledChanged(enabled: Boolean) {
@@ -108,16 +140,45 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         prefs.edit().putBoolean("enable_vibration", enabled).apply()
     }
 
+    override fun onEnglishAutoSpellChanged(enabled: Boolean) {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("enable_en_auto_spell", enabled).apply()
+    }
+
+    override fun onNumberRowVisibleChanged(visible: Boolean) {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("show_number_row", visible).apply()
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         val savedTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        keyboardView?.setKeyCornerRadiusDp(prefs.getFloat("key_corner_dp", 11f))
+        keyboardView?.setKeyTextScale(prefs.getFloat("key_text_scale", 1.0f))
         keyboardView?.setZeroSpaceEnabled(prefs.getBoolean("enable_zero_space", false))
         keyboardView?.setSoundEnabled(prefs.getBoolean("enable_sound", true))
+        keyboardView?.setSoundProfile(KeyboardSoundProfile.fromId(prefs.getString("keyboard_sound_profile", null)))
+        keyboardView?.setSoundVolume(prefs.getFloat("sound_volume", 0.75f))
         keyboardView?.setVibrationEnabled(prefs.getBoolean("enable_vibration", true))
+        keyboardView?.setEnglishAutoSpellEnabled(prefs.getBoolean("enable_en_auto_spell", true))
+        keyboardView?.setNumberRowVisible(prefs.getBoolean("show_number_row", true))
+        if (!restarting) {
+            keyboardView?.resetToMainLayer()
+        }
         keyboardView?.let { ViewCompat.requestApplyInsets(it) }
         updateNavigationBarAppearance(savedTheme)
         keyboardView?.updateSuggestions(emptyList())
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        keyboardView?.resetToMainLayer()
+    }
+
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        keyboardView?.resetToMainLayer()
     }
 
     private fun recordWordUsage(rawWord: String, weight: Int = 1) {
@@ -133,6 +194,25 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         prefs.edit().putStringSet("word_freq_v1", encoded).apply()
     }
 
+    private fun tryAutoSpellEnglishBeforeCursor() {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("enable_en_auto_spell", true)) return
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return
+        val lastChar = before.last()
+        if (!(lastChar in 'a'..'z' || lastChar in 'A'..'Z' || lastChar == '\'')) return
+        val match = Regex("([A-Za-z']+)$").find(before) ?: return
+        val word = match.groupValues[1]
+        if (word.length < 2) return
+        val corrected = KhmerFlickLayout.autoCorrectEnglishWord(word, customWords, wordFreq)
+        if (corrected != null && corrected != word) {
+            ic.deleteSurroundingText(word.length, 0)
+            ic.commitText(corrected, 1)
+            recordWordUsage(corrected, 1)
+        }
+    }
+
     private fun recordCurrentWordBeforeCursor() {
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
@@ -145,7 +225,10 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     override fun onCommitText(text: String) {
         val ic = currentInputConnection ?: return
-        if (text == " " || text == "\u200B" || text == "\n" || text in setOf("។", ".", "?", "!")) {
+        if (text == " " || text == "\u200B" || text == "\n" || text in setOf("។", ".", ",", "?", "!")) {
+            if (text == " " || text in setOf(".", ",", "?", "!")) {
+                tryAutoSpellEnglishBeforeCursor()
+            }
             recordCurrentWordBeforeCursor()
         }
         ic.commitText(text, 1)
@@ -164,6 +247,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     }
 
     override fun onEnter() {
+        tryAutoSpellEnglishBeforeCursor()
         recordCurrentWordBeforeCursor()
         keyboardView?.updateSuggestions(emptyList())
         val ic = currentInputConnection ?: return

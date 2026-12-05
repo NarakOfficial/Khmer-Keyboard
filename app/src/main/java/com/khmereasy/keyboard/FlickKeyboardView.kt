@@ -45,7 +45,11 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun onClearSavedWords()
         fun onKeyboardScaleChanged(scale: Float)
         fun onSoundEnabledChanged(enabled: Boolean)
+        fun onSoundProfileChanged(profile: KeyboardSoundProfile)
+        fun onSoundVolumeChanged(volume: Float)
         fun onVibrationEnabledChanged(enabled: Boolean)
+        fun onEnglishAutoSpellChanged(enabled: Boolean)
+        fun onNumberRowVisibleChanged(visible: Boolean)
     }
 
     var listener: OnKeyboardActionListener? = null
@@ -54,13 +58,27 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var previousLang: KeyboardMode = KeyboardMode.KHMER
     private var currentTheme: KeyboardTheme = KeyboardTheme.ONEUI_WHITE
     private var keyHeightScale: Float = 1.0f
+    private var keyCornerRadiusDp: Float = 11f
+    private var keyTextScale: Float = 1.0f
     private var showNumberRow: Boolean = true
     private var zeroSpaceEnabled: Boolean = false
     private var soundEnabled: Boolean = true
+    private var soundProfile: KeyboardSoundProfile = KeyboardSoundProfile.IOS
+    private var soundVolume: Float = 0.75f
     private var vibrationEnabled: Boolean = true
+    private var englishAutoSpell: Boolean = true
+
     private val audioManager by lazy {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
+    private var soundPool: SoundPool? = null
+    private val loadedSoundIds = mutableSetOf<Int>()
+    private val profileSampleIds = mutableMapOf<String, Int>()
+    private var sndStdSysId = 0
+    private var sndSpaceSysId = 0
+    private var sndDelSysId = 0
+    private var sndEnterSysId = 0
+
     private var activeEmojiCatIndex: Int = 0
     private var suggestions: List<String> = emptyList()
     private val clipboardHistory = mutableListOf<String>()
@@ -243,6 +261,16 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     fun setSoundEnabled(enabled: Boolean) {
         soundEnabled = enabled
+        if (enabled) ensureSoundPool()
+    }
+
+    fun setSoundProfile(profile: KeyboardSoundProfile) {
+        soundProfile = profile
+        if (soundEnabled) ensureSoundPool()
+    }
+
+    fun setSoundVolume(volume: Float) {
+        soundVolume = volume.coerceIn(0.2f, 1.0f)
     }
 
     fun setVibrationEnabled(enabled: Boolean) {
@@ -250,18 +278,257 @@ class FlickKeyboardView @JvmOverloads constructor(
         isHapticFeedbackEnabled = enabled
     }
 
-    private fun triggerKeyFeedback(role: KeyRole? = null) {
-        if (vibrationEnabled) {
+    private fun writeProfileWav(profile: KeyboardSoundProfile, roleKey: String): String? {
+        return try {
+            val file = File(context.cacheDir, "kb_snd_v3_${profile.id}_$roleKey.wav")
+            if (file.exists() && file.length() > 64L) return file.absolutePath
+            val sampleRate = 44100
+            val durMs = when (profile) {
+                KeyboardSoundProfile.ONEUI7 -> 14
+                KeyboardSoundProfile.IOS -> 11
+                else -> 9
+            }
+            val numSamples = (sampleRate * durMs) / 1000
+            val dataBytes = numSamples * 2
+            val totalSize = 44 + dataBytes
+            val buf = ByteArray(totalSize)
+            fun putStr(off: Int, s: String) {
+                for (i in s.indices) buf[off + i] = s[i].code.toByte()
+            }
+            fun putIntLE(off: Int, v: Int) {
+                buf[off] = (v and 0xFF).toByte()
+                buf[off + 1] = ((v ushr 8) and 0xFF).toByte()
+                buf[off + 2] = ((v ushr 16) and 0xFF).toByte()
+                buf[off + 3] = ((v ushr 24) and 0xFF).toByte()
+            }
+            fun putShortLE(off: Int, v: Int) {
+                buf[off] = (v and 0xFF).toByte()
+                buf[off + 1] = ((v ushr 8) and 0xFF).toByte()
+            }
+            putStr(0, "RIFF")
+            putIntLE(4, 36 + dataBytes)
+            putStr(8, "WAVE")
+            putStr(12, "fmt ")
+            putIntLE(16, 16)
+            putShortLE(20, 1)
+            putShortLE(22, 1)
+            putIntLE(24, sampleRate)
+            putIntLE(28, sampleRate * 2)
+            putShortLE(32, 2)
+            putShortLE(34, 16)
+            putStr(36, "data")
+            putIntLE(40, dataBytes)
+
+            var phase = 0.0
+            var edgePhase = 0.0
+            var seed = 0x13579BDFL
+            var lp = 0.0
+            val isMod = roleKey != "std"
+            val isDel = roleKey == "del"
+
+            for (i in 0 until numSamples) {
+                val t = i.toDouble() / sampleRate.toDouble()
+                val rawSample = when (profile) {
+                    KeyboardSoundProfile.IOS -> {
+                        val f0 = if (isDel) 860.0 else if (isMod) 980.0 else 1480.0
+                        val f1 = if (isDel) 245.0 else if (isMod) 280.0 else 420.0
+                        val freq = f1 + (f0 - f1) * exp(-t * 320.0)
+                        phase += 2.0 * PI * freq / sampleRate.toDouble()
+                        val edgeF = if (isMod) 1850.0 else 2600.0
+                        edgePhase += 2.0 * PI * edgeF / sampleRate.toDouble()
+                        val attack = 1.0 - exp(-t * 4200.0)
+                        val body = sin(phase) * exp(-t * 350.0)
+                        val edge = 0.28 * sin(edgePhase) * exp(-t * 950.0)
+                        (body + edge) * attack * 15000.0
+                    }
+                    KeyboardSoundProfile.ONEUI7 -> {
+                        val f0 = if (isMod) 460.0 else 620.0
+                        val f1 = if (isMod) 185.0 else 245.0
+                        val freq = f1 + (f0 - f1) * exp(-t * 230.0)
+                        phase += 2.0 * PI * freq / sampleRate.toDouble()
+                        edgePhase += 2.0 * PI * (freq * 1.55) / sampleRate.toDouble()
+                        val attack = 1.0 - exp(-t * 1800.0)
+                        val body = sin(phase) + 0.16 * sin(edgePhase) * exp(-t * 450.0)
+                        body * attack * exp(-t * 250.0) * 14500.0
+                    }
+                    else -> {
+                        val f0 = if (isMod) 740.0 else 1140.0
+                        val f1 = if (isMod) 205.0 else 275.0
+                        val freq = f1 + (f0 - f1) * exp(-t * 420.0)
+                        phase += 2.0 * PI * freq / sampleRate.toDouble()
+                        seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                        val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
+                        lp += 0.30 * (noise - lp)
+                        val attack = 1.0 - exp(-t * 3800.0)
+                        val tick = (0.78 * sin(phase) + 0.22 * lp) * attack * exp(-t * 480.0)
+                        tick * 13500.0
+                    }
+                }
+                val sample = rawSample.toInt().coerceIn(-32767, 32767)
+                putShortLE(44 + i * 2, sample)
+            }
+            FileOutputStream(file).use { it.write(buf) }
+            file.absolutePath
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun tryLoadSound(pool: SoundPool, paths: List<String>): Int {
+        for (path in paths) {
+            try {
+                val f = File(path)
+                if (f.exists() && f.canRead() && f.length() > 0L) {
+                    val id = pool.load(path, 1)
+                    if (id > 0) return id
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return 0
+    }
+
+    private fun ensureSoundPool() {
+        if (soundPool != null) return
+        listOf("std", "space", "del", "enter").forEach { n ->
+            try {
+                File(context.cacheDir, "samsung_key_$n.wav").delete()
+                File(context.cacheDir, "std_tap_v2_$n.wav").delete()
+            } catch (_: Throwable) {
+            }
+        }
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val pool = SoundPool.Builder()
+            .setMaxStreams(6)
+            .setAudioAttributes(attrs)
+            .build()
+        pool.setOnLoadCompleteListener { _, sampleId, status ->
+            if (status == 0) loadedSoundIds.add(sampleId)
+        }
+        sndStdSysId = tryLoadSound(
+            pool,
+            listOf(
+                "/system/media/audio/ui/KeypressStandard.ogg",
+                "/product/media/audio/ui/KeypressStandard.ogg",
+                "/system_ext/media/audio/ui/KeypressStandard.ogg",
+                "/system/product/media/audio/ui/KeypressStandard.ogg"
+            )
+        )
+        sndSpaceSysId = tryLoadSound(
+            pool,
+            listOf(
+                "/system/media/audio/ui/KeypressSpacebar.ogg",
+                "/product/media/audio/ui/KeypressSpacebar.ogg",
+                "/system_ext/media/audio/ui/KeypressSpacebar.ogg",
+                "/system/product/media/audio/ui/KeypressSpacebar.ogg"
+            )
+        )
+        sndDelSysId = tryLoadSound(
+            pool,
+            listOf(
+                "/system/media/audio/ui/KeypressDelete.ogg",
+                "/product/media/audio/ui/KeypressDelete.ogg",
+                "/system_ext/media/audio/ui/KeypressDelete.ogg",
+                "/system/product/media/audio/ui/KeypressDelete.ogg"
+            )
+        )
+        sndEnterSysId = tryLoadSound(
+            pool,
+            listOf(
+                "/system/media/audio/ui/KeypressReturn.ogg",
+                "/product/media/audio/ui/KeypressReturn.ogg",
+                "/system_ext/media/audio/ui/KeypressReturn.ogg",
+                "/system/product/media/audio/ui/KeypressReturn.ogg"
+            )
+        )
+
+        listOf(KeyboardSoundProfile.IOS, KeyboardSoundProfile.ONEUI7, KeyboardSoundProfile.GBOARD).forEach { prof ->
+            listOf("std", "space", "del", "enter").forEach { rk ->
+                writeProfileWav(prof, rk)?.let { path ->
+                    val id = pool.load(path, 1)
+                    if (id > 0) profileSampleIds["${prof.id}_$rk"] = id
+                }
+            }
+        }
+        soundPool = pool
+    }
+
+    private fun pickReadySoundId(vararg ids: Int): Int {
+        for (id in ids) {
+            if (id > 0 && loadedSoundIds.contains(id)) return id
+        }
+        return 0
+    }
+
+    private fun triggerKeyFeedback(role: KeyRole? = null, forcePreview: Boolean = false) {
+        if (!forcePreview && vibrationEnabled) {
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
-        if (soundEnabled) {
-            val fx = when (role) {
-                KeyRole.BACKSPACE -> AudioManager.FX_KEYPRESS_DELETE
-                KeyRole.ENTER -> AudioManager.FX_KEYPRESS_RETURN
-                KeyRole.SPACE_CENTER -> AudioManager.FX_KEYPRESS_SPACEBAR
-                else -> AudioManager.FX_KEYPRESS_STANDARD
+        if (forcePreview || soundEnabled) {
+            val ringer = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+            if (!forcePreview && ringer != AudioManager.RINGER_MODE_NORMAL) return
+            ensureSoundPool()
+            val roleKey = when (role) {
+                KeyRole.BACKSPACE -> "del"
+                KeyRole.ENTER -> "enter"
+                KeyRole.SPACE_CENTER -> "space"
+                else -> "std"
             }
-            audioManager?.playSoundEffect(fx)
+            val vol = soundVolume.coerceIn(0.2f, 1.0f)
+
+            if (soundProfile == KeyboardSoundProfile.SYSTEM) {
+                val sysTouchSoundOn = try {
+                    Settings.System.getInt(context.contentResolver, Settings.System.SOUND_EFFECTS_ENABLED, 1) == 1
+                } catch (_: Throwable) {
+                    true
+                }
+                val sysVol = audioManager?.getStreamVolume(AudioManager.STREAM_SYSTEM) ?: 0
+                if (sysTouchSoundOn && sysVol > 0) {
+                    val fx = when (role) {
+                        KeyRole.BACKSPACE -> AudioManager.FX_KEYPRESS_DELETE
+                        KeyRole.ENTER -> AudioManager.FX_KEYPRESS_RETURN
+                        KeyRole.SPACE_CENTER -> AudioManager.FX_KEYPRESS_SPACEBAR
+                        else -> AudioManager.FX_KEYPRESS_STANDARD
+                    }
+                    audioManager?.playSoundEffect(fx, vol)
+                    return
+                }
+                val sysId = when (role) {
+                    KeyRole.BACKSPACE -> pickReadySoundId(sndDelSysId, sndStdSysId)
+                    KeyRole.ENTER -> pickReadySoundId(sndEnterSysId, sndStdSysId)
+                    KeyRole.SPACE_CENTER -> pickReadySoundId(sndSpaceSysId, sndStdSysId)
+                    else -> pickReadySoundId(sndStdSysId)
+                }
+                if (sysId > 0) {
+                    soundPool?.play(sysId, vol, vol, 1, 0, 1.0f)
+                    return
+                }
+            }
+
+            if (soundProfile == KeyboardSoundProfile.GBOARD) {
+                val sysId = when (role) {
+                    KeyRole.BACKSPACE -> pickReadySoundId(sndDelSysId, sndStdSysId)
+                    KeyRole.ENTER -> pickReadySoundId(sndEnterSysId, sndStdSysId)
+                    KeyRole.SPACE_CENTER -> pickReadySoundId(sndSpaceSysId, sndStdSysId)
+                    else -> pickReadySoundId(sndStdSysId)
+                }
+                if (sysId > 0) {
+                    soundPool?.play(sysId, vol, vol, 1, 0, 1.0f)
+                    return
+                }
+            }
+
+            val profKey = if (soundProfile == KeyboardSoundProfile.SYSTEM) KeyboardSoundProfile.GBOARD.id else soundProfile.id
+            val sampleId = pickReadySoundId(
+                profileSampleIds["${profKey}_$roleKey"] ?: 0,
+                profileSampleIds["${profKey}_std"] ?: 0
+            )
+            if (sampleId > 0) {
+                soundPool?.play(sampleId, vol, vol, 1, 0, 1.0f)
+            }
         }
     }
 
@@ -361,6 +628,14 @@ class FlickKeyboardView @JvmOverloads constructor(
         previewPopup?.dismiss()
         themePopup?.dismiss()
         settingsPopup?.dismiss()
+        soundPool?.release()
+        soundPool = null
+        loadedSoundIds.clear()
+        profileSampleIds.clear()
+        sndStdSysId = 0
+        sndSpaceSysId = 0
+        sndDelSysId = 0
+        sndEnterSysId = 0
     }
 
     override fun computeScroll() {
@@ -1170,22 +1445,132 @@ class FlickKeyboardView @JvmOverloads constructor(
             clipboardHistory.add(0, currentClip)
         }
 
+        val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val defaultTabIds = listOf("clipboard", "saved", "sound", "size")
+        val defaultToggleIds = listOf("sound", "vibration", "autospell", "numrow")
+
+        val tabOrder = prefs.getString("settings_tab_order_v2", null)
+            ?.split(",")
+            ?.filter { it in defaultTabIds }
+            ?.toMutableList()
+            ?.takeIf { it.size == defaultTabIds.size }
+            ?: defaultTabIds.toMutableList()
+
+        val toggleOrder = prefs.getString("quick_toggle_order", null)
+            ?.split(",")
+            ?.filter { it in defaultToggleIds }
+            ?.toMutableList()
+            ?.takeIf { it.size == defaultToggleIds.size }
+            ?: defaultToggleIds.toMutableList()
+
+        val hiddenToggles = prefs.getStringSet("quick_toggle_hidden", emptySet()).orEmpty().toMutableSet()
+
+        fun saveSettingsOrder() {
+            prefs.edit()
+                .putString("settings_tab_order_v2", tabOrder.joinToString(","))
+                .putString("quick_toggle_order", toggleOrder.joinToString(","))
+                .putStringSet("quick_toggle_hidden", hiddenToggles.toSet())
+                .apply()
+        }
+
+        fun tabLabel(id: String): String = when (id) {
+            "clipboard" -> "Clipboard"
+            "saved" -> "រក្សាទុក"
+            "sound" -> "សំឡេង"
+            else -> "ទំហំ"
+        }
+
+        fun toggleLabel(id: String): String = when (id) {
+            "sound" -> "សំឡេងចុច"
+            "vibration" -> "រំញ័រពេលចុច"
+            "autospell" -> "Auto-Spell EN"
+            else -> "ជួរលេខ"
+        }
+
+        fun toggleState(id: String): Boolean = when (id) {
+            "sound" -> soundEnabled
+            "vibration" -> vibrationEnabled
+            "autospell" -> englishAutoSpell
+            else -> showNumberRow
+        }
+
+        fun flipToggle(id: String) {
+            when (id) {
+                "sound" -> {
+                    val next = !soundEnabled
+                    setSoundEnabled(next)
+                    listener?.onSoundEnabledChanged(next)
+                }
+                "vibration" -> {
+                    val next = !vibrationEnabled
+                    setVibrationEnabled(next)
+                    listener?.onVibrationEnabledChanged(next)
+                }
+                "autospell" -> {
+                    val next = !englishAutoSpell
+                    setEnglishAutoSpellEnabled(next)
+                    listener?.onEnglishAutoSpellChanged(next)
+                }
+                "numrow" -> {
+                    val next = !showNumberRow
+                    setNumberRowVisible(next)
+                    listener?.onNumberRowVisibleChanged(next)
+                }
+            }
+        }
+
+        val isDark = currentTheme == KeyboardTheme.ONEUI_DARK
+        val textMain = if (isDark) Color.WHITE else Color.parseColor("#0F172A")
+        val cardFill = if (isDark) Color.parseColor("#2C303A") else Color.parseColor("#F1F5F9")
+        val subText = if (isDark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             val pad = (10 * density).toInt()
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
-                setColor(if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.parseColor("#1E2128") else Color.WHITE)
-                cornerRadius = 14f * density
-                setStroke((1 * density).toInt(), Color.parseColor("#CBD5E1"))
+                setColor(if (isDark) Color.parseColor("#1E2128") else Color.WHITE)
+                cornerRadius = 16f * density
+                setStroke((1 * density).toInt(), Color.parseColor(if (isDark) "#334155" else "#CBD5E1"))
             }
-            elevation = 12f * density
+            elevation = 14f * density
         }
 
-        var activeTab = 0
-        val tabBar = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val quickToggleBar = LinearLayout(context).apply {
+        var activeTabId = tabOrder.first()
+        var isEditMode = false
+
+        val topBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val tabBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val editBtn = TextView(context).apply {
+            text = "✎"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (34 * density).toInt()).apply {
+                marginStart = (4 * density).toInt()
+            }
+        }
+        val closeBtn = TextView(context).apply {
+            text = "✕"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (34 * density).toInt()).apply {
+                marginStart = (4 * density).toInt()
+            }
+            setTextColor(textMain)
+            setOnClickListener { settingsPopup?.dismiss() }
+        }
+        topBar.addView(tabBar)
+        topBar.addView(editBtn)
+        topBar.addView(closeBtn)
+
+        val quickToggleContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -1204,85 +1589,306 @@ class FlickKeyboardView @JvmOverloads constructor(
         val bodyList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         bodyContainer.addView(bodyList)
 
-        val tabTitles = listOf("Clipboard", "ពាក្យរក្សាទុក", "ទំហំ")
-        val tabViews = mutableListOf<TextView>()
-
-        fun buildQuickToggle(label: String, isOn: Boolean, marginEndPx: Int, onClickToggle: () -> Unit): LinearLayout {
+        fun buildQuickToggle(id: String, marginEndPx: Int, renderAll: () -> Unit): LinearLayout {
+            val isOn = toggleState(id)
             val pillRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, (34 * density).toInt(), 1f).apply {
                     marginEnd = marginEndPx
                 }
-                setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                setPadding((8 * density).toInt(), 0, (7 * density).toInt(), 0)
                 background = GradientDrawable().apply {
-                    setColor(if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.parseColor("#2C303A") else Color.parseColor("#F1F5F9"))
-                    cornerRadius = 8f * density
+                    setColor(cardFill)
+                    cornerRadius = 9f * density
                 }
-                setOnClickListener { onClickToggle() }
+                setOnClickListener {
+                    flipToggle(id)
+                    renderAll()
+                }
             }
             pillRow.addView(TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                text = label
-                textSize = 11.5f
-                setTextColor(if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE else Color.BLACK)
+                text = toggleLabel(id)
+                textSize = 11f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(textMain)
             })
             pillRow.addView(TextView(context).apply {
                 text = if (isOn) "បើក" else "បិទ"
-                textSize = 10.5f
+                textSize = 10f
                 setTextColor(Color.WHITE)
                 setPadding((7 * density).toInt(), (2 * density).toInt(), (7 * density).toInt(), (2 * density).toInt())
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor(if (isOn) "#1A73E8" else "#94A3B8"))
-                    cornerRadius = 9f * density
+                    cornerRadius = 8f * density
                 }
             })
             return pillRow
         }
 
+        lateinit var renderAll: () -> Unit
+
         fun renderQuickToggles() {
-            quickToggleBar.removeAllViews()
-            quickToggleBar.addView(buildQuickToggle("សំឡេងចុច", soundEnabled, (4 * density).toInt()) {
-                val next = !soundEnabled
-                setSoundEnabled(next)
-                listener?.onSoundEnabledChanged(next)
-                renderQuickToggles()
+            quickToggleContainer.removeAllViews()
+            if (isEditMode) {
+                quickToggleContainer.visibility = View.GONE
+                return
+            }
+            val visibleIds = toggleOrder.filter { !hiddenToggles.contains(it) }
+            if (visibleIds.isEmpty()) {
+                quickToggleContainer.visibility = View.GONE
+                return
+            }
+            quickToggleContainer.visibility = View.VISIBLE
+            var idx = 0
+            while (idx < visibleIds.size) {
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        if (idx > 0) topMargin = (5 * density).toInt()
+                    }
+                }
+                val firstId = visibleIds[idx]
+                val secondId = visibleIds.getOrNull(idx + 1)
+                row.addView(buildQuickToggle(firstId, (5 * density).toInt()) { renderAll() })
+                if (secondId != null) {
+                    row.addView(buildQuickToggle(secondId, 0) { renderAll() })
+                } else {
+                    row.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, (34 * density).toInt(), 1f)
+                    })
+                }
+                quickToggleContainer.addView(row)
+                idx += 2
+            }
+        }
+
+        fun addSliderControl(
+            title: String,
+            valueLabel: String,
+            maxProgress: Int,
+            currentProgress: Int,
+            onValueChange: (Int, TextView) -> Unit
+        ) {
+            val header = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+            }
+            header.addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = title
+                textSize = 12.5f
+                setTextColor(textMain)
             })
-            quickToggleBar.addView(buildQuickToggle("រំញ័រពេលចុច", vibrationEnabled, 0) {
-                val next = !vibrationEnabled
-                setVibrationEnabled(next)
-                listener?.onVibrationEnabledChanged(next)
-                renderQuickToggles()
+            val valTv = TextView(context).apply {
+                text = valueLabel
+                textSize = 12f
+                setTextColor(Color.parseColor("#1A73E8"))
+            }
+            header.addView(valTv)
+            bodyList.addView(header)
+
+            bodyList.addView(SeekBar(context).apply {
+                max = maxProgress
+                progress = currentProgress.coerceIn(0, maxProgress)
+                setPadding((8 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                        if (fromUser) onValueChange(p, valTv)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                })
             })
         }
 
-        fun renderBody() {
-            bodyList.removeAllViews()
-            tabViews.forEachIndexed { idx, tv ->
-                val selected = idx == activeTab
-                tv.setTextColor(
-                    if (selected) Color.WHITE
-                    else if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE
-                    else Color.BLACK
-                )
-                tv.background = GradientDrawable().apply {
-                    setColor(
-                        if (selected) Color.parseColor("#1A73E8")
-                        else if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.parseColor("#2C303A")
-                        else Color.parseColor("#F1F5F9")
-                    )
-                    cornerRadius = 8f * density
+        fun makeReorderButton(label: String, enabled: Boolean, bgHex: String, fgColor: Int, onClick: () -> Unit): TextView {
+            return TextView(context).apply {
+                text = label
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(fgColor)
+                alpha = if (enabled) 1f else 0.35f
+                isEnabled = enabled
+                setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = (4 * density).toInt() }
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(bgHex))
+                    cornerRadius = 7f * density
                 }
+                setOnClickListener { if (enabled) onClick() }
+            }
+        }
+
+        renderAll = {
+            tabBar.removeAllViews()
+            tabOrder.forEachIndexed { idx, tabId ->
+                val selected = !isEditMode && tabId == activeTabId
+                tabBar.addView(TextView(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, (34 * density).toInt(), 1f).apply {
+                        if (idx < tabOrder.size - 1) marginEnd = (4 * density).toInt()
+                    }
+                    text = tabLabel(tabId)
+                    textSize = 10.5f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                    setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
+                    setTextColor(if (selected) Color.WHITE else textMain)
+                    background = GradientDrawable().apply {
+                        setColor(if (selected) Color.parseColor("#1A73E8") else cardFill)
+                        cornerRadius = 9f * density
+                    }
+                    setOnClickListener {
+                        isEditMode = false
+                        activeTabId = tabId
+                        renderAll()
+                    }
+                })
             }
 
-            when (activeTab) {
-                0 -> {
+            editBtn.setTextColor(if (isEditMode) Color.WHITE else textMain)
+            editBtn.background = GradientDrawable().apply {
+                setColor(if (isEditMode) Color.parseColor("#1A73E8") else cardFill)
+                cornerRadius = 9f * density
+            }
+
+            renderQuickToggles()
+            bodyList.removeAllViews()
+
+            if (isEditMode) {
+                bodyList.addView(TextView(context).apply {
+                    text = "រៀបលំដាប់ Tab (ឆ្វេង → ស្ដាំ)"
+                    textSize = 11.5f
+                    setTextColor(subText)
+                    setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+                })
+                tabOrder.forEachIndexed { idx, id ->
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (5 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = (4 * density).toInt() }
+                        background = GradientDrawable().apply {
+                            setColor(cardFill)
+                            cornerRadius = 8f * density
+                        }
+                    }
+                    row.addView(TextView(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        text = tabLabel(id)
+                        textSize = 12.5f
+                        setTextColor(textMain)
+                    })
+                    row.addView(makeReorderButton("▲", idx > 0, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                        val tmp = tabOrder[idx - 1]
+                        tabOrder[idx - 1] = tabOrder[idx]
+                        tabOrder[idx] = tmp
+                        saveSettingsOrder()
+                        renderAll()
+                    })
+                    row.addView(makeReorderButton("▼", idx < tabOrder.size - 1, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                        val tmp = tabOrder[idx + 1]
+                        tabOrder[idx + 1] = tabOrder[idx]
+                        tabOrder[idx] = tmp
+                        saveSettingsOrder()
+                        renderAll()
+                    })
+                    bodyList.addView(row)
+                }
+
+                bodyList.addView(TextView(context).apply {
+                    text = "រៀបទីតាំង & បិទ/បើកប៊ូតុងកំណត់រហ័ស"
+                    textSize = 11.5f
+                    setTextColor(subText)
+                    setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+                })
+                toggleOrder.forEachIndexed { idx, id ->
+                    val visible = !hiddenToggles.contains(id)
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (5 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = (4 * density).toInt() }
+                        background = GradientDrawable().apply {
+                            setColor(cardFill)
+                            cornerRadius = 8f * density
+                        }
+                    }
+                    row.addView(TextView(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        text = toggleLabel(id)
+                        textSize = 12f
+                        setTextColor(textMain)
+                        alpha = if (visible) 1f else 0.55f
+                    })
+                    row.addView(makeReorderButton(
+                        if (visible) "បង្ហាញ" else "លាក់",
+                        true,
+                        if (visible) "#1A73E8" else "#94A3B8",
+                        Color.WHITE
+                    ) {
+                        if (visible) hiddenToggles.add(id) else hiddenToggles.remove(id)
+                        saveSettingsOrder()
+                        renderAll()
+                    })
+                    row.addView(makeReorderButton("▲", idx > 0, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                        val tmp = toggleOrder[idx - 1]
+                        toggleOrder[idx - 1] = toggleOrder[idx]
+                        toggleOrder[idx] = tmp
+                        saveSettingsOrder()
+                        renderAll()
+                    })
+                    row.addView(makeReorderButton("▼", idx < toggleOrder.size - 1, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                        val tmp = toggleOrder[idx + 1]
+                        toggleOrder[idx + 1] = toggleOrder[idx]
+                        toggleOrder[idx] = tmp
+                        saveSettingsOrder()
+                        renderAll()
+                    })
+                    bodyList.addView(row)
+                }
+
+                bodyList.addView(TextView(context).apply {
+                    text = "កំណត់លំដាប់ដូចដើម (Reset)"
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor("#DC2626"))
+                    setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                    setOnClickListener {
+                        tabOrder.clear()
+                        tabOrder.addAll(defaultTabIds)
+                        toggleOrder.clear()
+                        toggleOrder.addAll(defaultToggleIds)
+                        hiddenToggles.clear()
+                        saveSettingsOrder()
+                        renderAll()
+                    }
+                })
+            } else {
+                when (activeTabId) {
+                "clipboard" -> {
                     if (clipboardHistory.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
                             text = "មិនទាន់មានអត្ថបទក្នុង Clipboard ទេ"
                             textSize = 13f
                             setPadding((8 * density).toInt(), (16 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
-                            setTextColor(Color.parseColor("#64748B"))
+                            setTextColor(subText)
                         })
                     } else {
                         clipboardHistory.toList().forEach { clip ->
@@ -1296,7 +1902,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 text = clip
                                 textSize = 13.5f
                                 maxLines = 1
-                                setTextColor(if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE else Color.BLACK)
+                                ellipsize = TextUtils.TruncateAt.END
+                                setTextColor(textMain)
                                 setOnClickListener {
                                     listener?.onCommitText(clip)
                                     settingsPopup?.dismiss()
@@ -1309,21 +1916,21 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 setPadding((8 * density).toInt(), 0, 0, 0)
                                 setOnClickListener {
                                     clipboardHistory.remove(clip)
-                                    renderBody()
+                                    renderAll()
                                 }
                             })
                             bodyList.addView(row)
                         }
                     }
                 }
-                1 -> {
+                "saved" -> {
                     val saved = listener?.getSavedWords().orEmpty()
                     if (saved.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
                             text = "មិនទាន់មានពាក្យរក្សាទុកទេ"
                             textSize = 12.5f
                             setPadding((8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
-                            setTextColor(Color.parseColor("#64748B"))
+                            setTextColor(subText)
                         })
                     } else {
                         bodyList.addView(TextView(context).apply {
@@ -1333,7 +1940,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
                             setOnClickListener {
                                 listener?.onClearSavedWords()
-                                renderBody()
+                                renderAll()
                             }
                         })
                         saved.forEach { w ->
@@ -1346,7 +1953,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                                 text = w
                                 textSize = 14f
-                                setTextColor(if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE else Color.BLACK)
+                                setTextColor(textMain)
                             })
                             row.addView(TextView(context).apply {
                                 text = "លុប"
@@ -1355,75 +1962,159 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 setPadding((10 * density).toInt(), 0, 0, 0)
                                 setOnClickListener {
                                     listener?.onDeleteSavedWord(w)
-                                    renderBody()
+                                    renderAll()
                                 }
                             })
                             bodyList.addView(row)
                         }
                     }
                 }
-                2 -> {
-                    val sizes = listOf("តូច (Compact)" to 0.85f, "ធម្មតា (Normal)" to 1.0f, "ធំ (Tall)" to 1.18f)
-                    sizes.forEach { (label, scale) ->
-                        val active = abs(keyHeightScale - scale) < 0.04f
-                        bodyList.addView(TextView(context).apply {
-                            text = if (active) "✓ $label" else label
-                            textSize = 14f
-                            setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
-                            setTextColor(
-                                if (active) Color.parseColor("#1A73E8")
-                                else if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE
-                                else Color.BLACK
-                            )
-                            setOnClickListener {
-                                setKeyboardScale(scale)
-                                listener?.onKeyboardScaleChanged(scale)
-                                renderBody()
+                "sound" -> {
+                    val profiles = KeyboardSoundProfile.entries
+                    var idx = 0
+                    while (idx < profiles.size) {
+                        val row = LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                if (idx > 0) topMargin = (5 * density).toInt()
                             }
-                        })
+                        }
+                        for (col in 0..1) {
+                            val prof = profiles.getOrNull(idx + col)
+                            if (prof == null) {
+                                row.addView(View(context).apply {
+                                    layoutParams = LinearLayout.LayoutParams(0, (48 * density).toInt(), 1f)
+                                })
+                            } else {
+                                val selected = soundProfile == prof
+                                val card = LinearLayout(context).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                        if (col == 0) marginEnd = (5 * density).toInt()
+                                    }
+                                    setPadding((9 * density).toInt(), (7 * density).toInt(), (9 * density).toInt(), (7 * density).toInt())
+                                    background = GradientDrawable().apply {
+                                        setColor(if (selected) Color.parseColor("#1A73E8") else cardFill)
+                                        cornerRadius = 10f * density
+                                    }
+                                    setOnClickListener {
+                                        setSoundProfile(prof)
+                                        listener?.onSoundProfileChanged(prof)
+                                        if (!soundEnabled) {
+                                            setSoundEnabled(true)
+                                            listener?.onSoundEnabledChanged(true)
+                                        }
+                                        triggerKeyFeedback(KeyRole.CHARACTER, forcePreview = true)
+                                        renderAll()
+                                    }
+                                }
+                                val titleRow = LinearLayout(context).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                }
+                                titleRow.addView(TextView(context).apply {
+                                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                    text = prof.labelKm
+                                    textSize = 11.5f
+                                    maxLines = 1
+                                    ellipsize = TextUtils.TruncateAt.END
+                                    setTextColor(if (selected) Color.WHITE else textMain)
+                                })
+                                if (selected) {
+                                    titleRow.addView(TextView(context).apply {
+                                        text = "✓"
+                                        textSize = 11.5f
+                                        setTextColor(Color.WHITE)
+                                    })
+                                }
+                                card.addView(titleRow)
+                                card.addView(TextView(context).apply {
+                                    text = prof.descKm
+                                    textSize = 9.5f
+                                    maxLines = 1
+                                    ellipsize = TextUtils.TruncateAt.END
+                                    setTextColor(if (selected) Color.parseColor("#DBEAFE") else subText)
+                                })
+                                row.addView(card)
+                            }
+                        }
+                        bodyList.addView(row)
+                        idx += 2
+                    }
+
+                    addSliderControl(
+                        "កម្រិតសំឡេងចុច (Volume)",
+                        "${(soundVolume * 100).toInt()}%",
+                        80,
+                        ((soundVolume - 0.2f) * 100f).toInt()
+                    ) { p, labelTv ->
+                        val nextVol = (0.2f + p / 100f).coerceIn(0.2f, 1.0f)
+                        labelTv.text = "${(nextVol * 100).toInt()}%"
+                        setSoundVolume(nextVol)
+                        listener?.onSoundVolumeChanged(nextVol)
                     }
                 }
+                else -> {
+                    addSliderControl(
+                        "កម្ពស់ក្តារចុច",
+                        "${(keyHeightScale * 100).toInt()}%",
+                        43,
+                        ((keyHeightScale - 0.82f) * 100f).toInt()
+                    ) { p, labelTv ->
+                        val nextScale = (0.82f + p / 100f).coerceIn(0.82f, 1.25f)
+                        labelTv.text = "${(nextScale * 100).toInt()}%"
+                        setKeyboardScale(nextScale)
+                        listener?.onKeyboardScaleChanged(nextScale)
+                    }
+
+                    addSliderControl(
+                        "គែមគ្រាប់ប៊ូតុង (Corner Radius)",
+                        "${keyCornerRadiusDp.toInt()}dp",
+                        18,
+                        (keyCornerRadiusDp - 2f).toInt()
+                    ) { p, labelTv ->
+                        val nextDp = (2f + p).coerceIn(2f, 20f)
+                        labelTv.text = "${nextDp.toInt()}dp"
+                        setKeyCornerRadiusDp(nextDp)
+                        listener?.onKeyCornerRadiusChanged(nextDp)
+                    }
+
+                    addSliderControl(
+                        "ទំហំអក្សរលើក្តារចុច (Text Size)",
+                        "${(keyTextScale * 100).toInt()}%",
+                        54,
+                        ((keyTextScale - 0.78f) * 100f).toInt()
+                    ) { p, labelTv ->
+                        val nextText = (0.78f + p / 100f).coerceIn(0.78f, 1.32f)
+                        labelTv.text = "${(nextText * 100).toInt()}%"
+                        setKeyTextScale(nextText)
+                        listener?.onKeyTextScaleChanged(nextText)
+                    }
+                }
+                }
             }
         }
 
-        tabTitles.forEachIndexed { idx, title ->
-            val tabBtn = TextView(context).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = (4 * density).toInt()
-                }
-                text = title
-                textSize = 12f
-                gravity = Gravity.CENTER
-                setPadding((6 * density).toInt(), (7 * density).toInt(), (6 * density).toInt(), (7 * density).toInt())
-                setOnClickListener {
-                    activeTab = idx
-                    renderBody()
-                }
-            }
-            tabViews.add(tabBtn)
-            tabBar.addView(tabBtn)
+        editBtn.setOnClickListener {
+            isEditMode = !isEditMode
+            renderAll()
         }
-        tabBar.addView(TextView(context).apply {
-            text = "✕"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding((10 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
-            setTextColor(if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE else Color.BLACK)
-            setOnClickListener { settingsPopup?.dismiss() }
-        })
 
-        root.addView(tabBar)
-        root.addView(quickToggleBar)
+        root.addView(topBar)
+        root.addView(quickToggleContainer)
         root.addView(bodyContainer)
-        renderQuickToggles()
-        renderBody()
+        renderAll()
 
-        val popupW = (width - 16f * density).toInt().coerceAtLeast(240)
-        val popupH = (242 * density).toInt()
+        val popupW = (width - paddingLeft - paddingRight - 16f * density).toInt().coerceAtLeast(240)
+        val availH = (height - suggestionBarHeightPx - paddingTop - paddingBottom - 8f * density).toInt()
+        val popupH = availH.coerceIn((235 * density).toInt(), (315 * density).toInt())
         val popup = PopupWindow(root, popupW, popupH, false).apply {
             isTouchable = true
             isOutsideTouchable = true
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         }
         val loc = IntArray(2)
         getLocationInWindow(loc)

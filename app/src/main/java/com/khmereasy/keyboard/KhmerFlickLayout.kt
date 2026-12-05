@@ -16,6 +16,18 @@ enum class KeyboardTheme(val id: String, val labelKm: String, val swatchHex: Str
     }
 }
 
+enum class KeyboardSoundProfile(val id: String, val labelKm: String, val descKm: String) {
+    IOS("ios", "iOS (iPhone)", "សំឡេងចុចដូច iPhone"),
+    ONEUI7("oneui7", "One UI 7+", "សំឡេងទន់រលូន One UI 7+"),
+    GBOARD("gboard", "Gboard", "សំឡេងស្រាល Google Gboard"),
+    SYSTEM("system", "System (ទូរស័ព្ទ)", "សំឡេងដើមទូរស័ព្ទ");
+
+    companion object {
+        fun fromId(id: String?): KeyboardSoundProfile =
+            entries.firstOrNull { it.id == id } ?: IOS
+    }
+}
+
 enum class KeyRole {
     CHARACTER,
     SYMBOLS_TOGGLE,
