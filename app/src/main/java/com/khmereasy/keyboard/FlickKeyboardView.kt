@@ -9,9 +9,13 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.SoundPool
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -25,8 +29,14 @@ import android.widget.LinearLayout
 import android.widget.OverScroller
 import android.widget.PopupWindow
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sin
 
 class FlickKeyboardView @JvmOverloads constructor(
     context: Context,
@@ -44,6 +54,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun onDeleteSavedWord(word: String)
         fun onClearSavedWords()
         fun onKeyboardScaleChanged(scale: Float)
+        fun onKeyCornerRadiusChanged(dp: Float)
+        fun onKeyTextScaleChanged(scale: Float)
         fun onSoundEnabledChanged(enabled: Boolean)
         fun onSoundProfileChanged(profile: KeyboardSoundProfile)
         fun onSoundVolumeChanged(volume: Float)

@@ -56,9 +56,11 @@ jobs:
       - name: Build Debug APK
         run: |
           set -o pipefail
-          gradle assembleDebug --stacktrace 2>&1 | tee gradle-build.log || {
+          gradle assembleDebug --console=plain 2>&1 | tee gradle-build.log || {
             echo "### Build Error" >> "$GITHUB_STEP_SUMMARY"
-            tail -n 60 gradle-build.log >> "$GITHUB_STEP_SUMMARY"
+            grep -E -C 2 "^e:|^FAILURE:|What went wrong:|Execution failed" gradle-build.log | head -n 80 >> "$GITHUB_STEP_SUMMARY" || true
+            echo "---" >> "$GITHUB_STEP_SUMMARY"
+            tail -n 30 gradle-build.log >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
 
