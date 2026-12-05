@@ -7,9 +7,4 @@
         android:label="@string/subtype_khmer"
         android:imeSubtypeLocale="km_KH"
         android:imeSubtypeMode="keyboard" />
-
-    <subtype
-        android:label="@string/subtype_english"
-        android:imeSubtypeLocale="en_US"
-        android:imeSubtypeMode="keyboard" />
 </input-method>

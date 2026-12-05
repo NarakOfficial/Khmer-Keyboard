@@ -19,7 +19,6 @@ enum class KeyRole {
     CHARACTER,
     SYMBOLS_TOGGLE,
     EMOJI_TOGGLE,
-    LANGUAGE_TOGGLE,
     SPACE_LEFT_PUNCT,
     SPACE_CENTER,
     SPACE_RIGHT_PUNCT,
@@ -48,7 +47,7 @@ object KhmerFlickLayout {
     val khmerNumberRow: List<DualFlickKey> = listOf(
         DualFlickKey("n1", "១", "!"),
         DualFlickKey("n2", "២", "ៗ"),
-        DualFlickKey("n3", "៣", "ឨ"),
+        DualFlickKey("n3", "៣", "ឯ"),
         DualFlickKey("n4", "៤", "៛"),
         DualFlickKey("n5", "៥", "%"),
         DualFlickKey("n6", "៦", "៍"),
@@ -110,42 +109,65 @@ object KhmerFlickLayout {
         )
     )
 
-    val symbolRows: List<List<DualFlickKey>> = listOf(
+    val khmerSymbolRows: List<List<DualFlickKey>> = listOf(
         listOf(
-            DualFlickKey("sr1_1", "!", "1"),
-            DualFlickKey("sr1_2", "ៗ", "2"),
-            DualFlickKey("sr1_3", "ឯ", "3"),
-            DualFlickKey("sr1_4", "៛", "4"),
-            DualFlickKey("sr1_5", "%", "5"),
-            DualFlickKey("sr1_6", "៌", "6"),
-            DualFlickKey("sr1_7", "័", "7"),
-            DualFlickKey("sr1_8", "៏", "8"),
-            DualFlickKey("sr1_9", "៎", "9"),
-            DualFlickKey("sr1_10", "៑", "0")
+            DualFlickKey("ks0_1", "1"), DualFlickKey("ks0_2", "2"),
+            DualFlickKey("ks0_3", "3"), DualFlickKey("ks0_4", "4"),
+            DualFlickKey("ks0_5", "5"), DualFlickKey("ks0_6", "6"),
+            DualFlickKey("ks0_7", "7"), DualFlickKey("ks0_8", "8"),
+            DualFlickKey("ks0_9", "9"), DualFlickKey("ks0_10", "0")
         ),
         listOf(
-            DualFlickKey("sr2_1", "&", "១"),
-            DualFlickKey("sr2_2", "@", "២"),
-            DualFlickKey("sr2_3", "ឥ", "៣"),
-            DualFlickKey("sr2_4", "ឬ", "៤"),
-            DualFlickKey("sr2_5", "ឫ", "៥"),
-            DualFlickKey("sr2_6", "ឮ", "៦"),
-            DualFlickKey("sr2_7", "ឧ", "៧"),
-            DualFlickKey("sr2_8", "ឦ", "៨"),
-            DualFlickKey("sr2_9", "ឱ", "៩"),
-            DualFlickKey("sr2_10", "ឲ", "០")
+            DualFlickKey("ks1_1", "៙"), DualFlickKey("ks1_2", "៚"),
+            DualFlickKey("ks1_3", "៕"), DualFlickKey("ks1_4", "-"),
+            DualFlickKey("ks1_5", "="), DualFlickKey("ks1_6", "$"),
+            DualFlickKey("ks1_7", ","), DualFlickKey("ks1_8", "៖"),
+            DualFlickKey("ks1_9", "\""), DualFlickKey("ks1_10", "&")
         ),
         listOf(
-            DualFlickKey("sr3_1", ".", ";"),
-            DualFlickKey("sr3_2", ",", "$"),
-            DualFlickKey("sr3_3", "[", "+"),
-            DualFlickKey("sr3_4", "]", "-"),
-            DualFlickKey("sr3_5", "(", "*"),
-            DualFlickKey("sr3_6", ")", "/"),
-            DualFlickKey("sr3_7", "ឪ", "ឳ"),
-            DualFlickKey("sr3_8", "\"", "'"),
-            DualFlickKey("sr3_9", ":", "៖"),
-            DualFlickKey("sr3_10", "៕", "ឭ")
+            DualFlickKey("ks2_1", "ឥ"), DualFlickKey("ks2_2", "ឫ"),
+            DualFlickKey("ks2_3", "ឧ"), DualFlickKey("ks2_4", "ឱ"),
+            DualFlickKey("ks2_5", "ឲ"), DualFlickKey("ks2_6", "#"),
+            DualFlickKey("ks2_7", "ឪ"), DualFlickKey("ks2_8", "ឳ"),
+            DualFlickKey("ks2_9", "ឭ"), DualFlickKey("ks2_10", "ឮ")
+        ),
+        listOf(
+            DualFlickKey("ks3_1", "@"), DualFlickKey("ks3_2", "ឰ"),
+            DualFlickKey("ks3_3", "ឩ"), DualFlickKey("ks3_4", "+"),
+            DualFlickKey("ks3_5", "៎"), DualFlickKey("ks3_6", "("),
+            DualFlickKey("ks3_7", ")"), DualFlickKey("ks3_8", "÷"),
+            DualFlickKey("ks3_9", "ឦ"), DualFlickKey("ks3_10", ".")
+        )
+    )
+
+    val englishSymbolRows: List<List<DualFlickKey>> = listOf(
+        listOf(
+            DualFlickKey("es0_1", "<"), DualFlickKey("es0_2", ">"),
+            DualFlickKey("es0_3", "^"), DualFlickKey("es0_4", "~"),
+            DualFlickKey("es0_5", "%"), DualFlickKey("es0_6", "+"),
+            DualFlickKey("es0_7", "-"), DualFlickKey("es0_8", "*"),
+            DualFlickKey("es0_9", "/"), DualFlickKey("es0_10", "=")
+        ),
+        listOf(
+            DualFlickKey("es1_1", "•"), DualFlickKey("es1_2", "°"),
+            DualFlickKey("es1_3", "÷"), DualFlickKey("es1_4", "π"),
+            DualFlickKey("es1_5", "¶"), DualFlickKey("es1_6", "√"),
+            DualFlickKey("es1_7", "¢"), DualFlickKey("es1_8", "£"),
+            DualFlickKey("es1_9", "¥"), DualFlickKey("es1_10", "€")
+        ),
+        listOf(
+            DualFlickKey("es2_1", "!"), DualFlickKey("es2_2", "$"),
+            DualFlickKey("es2_3", "("), DualFlickKey("es2_4", ")"),
+            DualFlickKey("es2_5", "&"), DualFlickKey("es2_6", "#"),
+            DualFlickKey("es2_7", ":"), DualFlickKey("es2_8", "|"),
+            DualFlickKey("es2_9", "_")
+        ),
+        listOf(
+            DualFlickKey("es3_1", "«"), DualFlickKey("es3_2", "»"),
+            DualFlickKey("es3_3", "{"), DualFlickKey("es3_4", "}"),
+            DualFlickKey("es3_5", "["), DualFlickKey("es3_6", "]"),
+            DualFlickKey("es3_7", ";"), DualFlickKey("es3_8", "'"),
+            DualFlickKey("es3_9", "\"")
         )
     )
 
@@ -174,16 +196,19 @@ object KhmerFlickLayout {
         )
     )
 
-    fun bottomRow(mode: KeyboardMode): List<DualFlickKey> = listOf(
-        DualFlickKey("act_sym", if (mode == KeyboardMode.SYMBOLS) "កខ" else "...", role = KeyRole.SYMBOLS_TOGGLE, weight = 1.1f),
-        DualFlickKey("act_emoji", "☺", role = KeyRole.EMOJI_TOGGLE, weight = 0.95f),
-        DualFlickKey("act_lang", "🌐", role = KeyRole.LANGUAGE_TOGGLE, weight = 0.95f),
-        DualFlickKey("sp_left", "?", if (mode == KeyboardMode.ENGLISH) "!" else "រ៉", role = KeyRole.SPACE_LEFT_PUNCT, weight = 0.85f),
-        DualFlickKey("sp_mid", if (mode == KeyboardMode.ENGLISH) "Space" else "ដកឃ្លា", "\u200B", role = KeyRole.SPACE_CENTER, weight = 2.9f),
-        DualFlickKey("sp_right", if (mode == KeyboardMode.ENGLISH) "." else "។", if (mode == KeyboardMode.ENGLISH) ":" else "រាំ", role = KeyRole.SPACE_RIGHT_PUNCT, weight = 0.85f),
-        DualFlickKey("act_del", "⌫", role = KeyRole.BACKSPACE, weight = 1.2f),
-        DualFlickKey("act_enter", "↵", role = KeyRole.ENTER, weight = 1.2f)
-    )
+    fun bottomRow(mode: KeyboardMode, previousLang: KeyboardMode = KeyboardMode.KHMER): List<DualFlickKey> {
+        val isEn = mode == KeyboardMode.ENGLISH ||
+            ((mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) && previousLang == KeyboardMode.ENGLISH)
+        return listOf(
+            DualFlickKey("act_sym", if (mode == KeyboardMode.SYMBOLS) (if (isEn) "ABC" else "កខ") else "...", role = KeyRole.SYMBOLS_TOGGLE, weight = 1.15f),
+            DualFlickKey("act_emoji", "", role = KeyRole.EMOJI_TOGGLE, weight = 1.0f),
+            DualFlickKey("sp_left", "?", if (isEn) "!" else "រ៉", role = KeyRole.SPACE_LEFT_PUNCT, weight = 0.9f),
+            DualFlickKey("sp_mid", if (isEn) "Space" else "ដកឃ្លា", "\u200B", role = KeyRole.SPACE_CENTER, weight = 3.65f),
+            DualFlickKey("sp_right", if (isEn) "." else "។", if (isEn) ":" else "រាំ", role = KeyRole.SPACE_RIGHT_PUNCT, weight = 0.9f),
+            DualFlickKey("act_del", "⌫", role = KeyRole.BACKSPACE, weight = 1.2f),
+            DualFlickKey("act_enter", "↵", role = KeyRole.ENTER, weight = 1.2f)
+        )
+    }
 
     val samsungEmojiCategories: List<EmojiCategory> = listOf(
         EmojiCategory(

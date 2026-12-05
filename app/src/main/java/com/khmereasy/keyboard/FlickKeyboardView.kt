@@ -14,8 +14,11 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.LinearLayout
+import android.widget.OverScroller
 import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
@@ -55,11 +58,13 @@ class FlickKeyboardView @JvmOverloads constructor(
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
     private var activeEmojiCatIndex: Int = 0
-    private var emojiPageOffset: Int = 0
     private var suggestions: List<String> = emptyList()
     private val clipboardHistory = mutableListOf<String>()
 
     private val density = resources.displayMetrics.density
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity
+    private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity
     private val flickThresholdPx = 22f * density
     private val swipeDeleteStartPx = 34f * density
     private val swipeLangThresholdPx = 26f * density
@@ -73,6 +78,18 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val keyRects = mutableListOf<KeyRect>()
     private val suggestionRects = mutableListOf<Pair<String, RectF>>()
     private val settingsBtnRect = RectF()
+
+    private val emojiViewportRect = RectF()
+    private val emojiItemRects = mutableListOf<Pair<String, RectF>>()
+    private val emojiScroller = OverScroller(context)
+    private var velocityTracker: VelocityTracker? = null
+    private var emojiScrollY = 0f
+    private var emojiMaxScrollPx = 0f
+    private var emojiTouchTracking = false
+    private var emojiIsDragging = false
+    private var emojiTouchLastY = 0f
+    private var pressedEmojiIndex = -1
+    private val supportedEmojiCache = HashMap<Int, List<String>>()
 
     private var activeKey: KeyRect? = null
     private var dragState: DragState = DragState.TAP
@@ -119,6 +136,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val actionKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F3F4F6") }
     private val enterKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1A73E8") }
     private val toolbarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val scrollThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#94A3B8") }
 
     private val topCharPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
@@ -132,7 +150,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
     private val enterTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = 17f * density
+        textSize = 15.5f * density
         textAlign = Paint.Align.CENTER
     }
     private val suggestionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -140,6 +158,28 @@ class FlickKeyboardView @JvmOverloads constructor(
         textSize = 13.5f * density
         textAlign = Paint.Align.CENTER
     }
+    private val emojiTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        textSize = 22f * density
+        textAlign = Paint.Align.CENTER
+    }
+    private val iconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        style = Paint.Style.STROKE
+        strokeWidth = 1.75f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val iconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        style = Paint.Style.FILL
+    }
+    private val smileArcRect = RectF()
+    private val tempShadowRect = RectF()
+
+    private fun isEnglishEffective(): Boolean =
+        mode == KeyboardMode.ENGLISH ||
+            ((mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) && previousLang == KeyboardMode.ENGLISH)
 
     fun setTheme(theme: KeyboardTheme) {
         currentTheme = theme
@@ -156,6 +196,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 topCharPaint.color = Color.BLACK
                 bottomCharPaint.color = Color.parseColor("#334155")
                 suggestionPaint.color = Color.BLACK
+                scrollThumbPaint.color = Color.parseColor("#94A3B8")
             }
             KeyboardTheme.ONEUI_DARK -> {
                 bgPaint.color = Color.parseColor("#17191E")
@@ -169,6 +210,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 topCharPaint.color = Color.WHITE
                 bottomCharPaint.color = Color.parseColor("#CBD5E1")
                 suggestionPaint.color = Color.WHITE
+                scrollThumbPaint.color = Color.parseColor("#64748B")
             }
             KeyboardTheme.ONEUI_BLUE -> {
                 bgPaint.color = Color.parseColor("#E4ECF7")
@@ -182,6 +224,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 topCharPaint.color = Color.parseColor("#0F172A")
                 bottomCharPaint.color = Color.parseColor("#3B82F6")
                 suggestionPaint.color = Color.parseColor("#1E293B")
+                scrollThumbPaint.color = Color.parseColor("#60A5FA")
             }
         }
         invalidate()
@@ -229,39 +272,40 @@ class FlickKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    private fun getSupportedEmojis(catIndex: Int): List<String> {
+        supportedEmojiCache[catIndex]?.let { return it }
+        val cats = KhmerFlickLayout.samsungEmojiCategories
+        val raw = cats.getOrElse(catIndex) { cats.first() }.emojis
+        val filtered = raw.filter { em -> emojiTextPaint.hasGlyph(em) }
+        val result = if (filtered.isNotEmpty()) filtered else raw
+        supportedEmojiCache[catIndex] = result
+        return result
+    }
+
     private fun buildRows(): List<List<DualFlickKey>> {
         val rows = mutableListOf<List<DualFlickKey>>()
-        if (mode == KeyboardMode.EMOJI) {
-            val cats = KhmerFlickLayout.samsungEmojiCategories
-            rows.add(cats.mapIndexed { idx, c -> DualFlickKey("ecat_$idx", c.icon, idx.toString(), role = KeyRole.EMOJI_CAT_TAB) })
-            val emojis = cats.getOrElse(activeEmojiCatIndex) { cats.first() }.emojis
-            val chunked = emojis.drop(emojiPageOffset * 21).take(21).chunked(7)
-            chunked.forEachIndexed { rIdx, list ->
-                rows.add(list.mapIndexed { cIdx, em -> DualFlickKey("em_${rIdx}_$cIdx", em, role = KeyRole.EMOJI_ITEM) })
+        if (mode == KeyboardMode.SYMBOLS) {
+            val sym = if (previousLang == KeyboardMode.ENGLISH) {
+                KhmerFlickLayout.englishSymbolRows
+            } else {
+                KhmerFlickLayout.khmerSymbolRows
             }
-            while (rows.size < 4) {
-                rows.add(emptyList())
-            }
-            rows.add(KhmerFlickLayout.bottomRow(mode))
+            rows.addAll(sym)
+            rows.add(KhmerFlickLayout.bottomRow(mode, previousLang))
             return rows
         }
         if (showNumberRow) {
             rows.add(if (mode == KeyboardMode.ENGLISH) KhmerFlickLayout.englishNumberRow else KhmerFlickLayout.khmerNumberRow)
         }
-        val main = when (mode) {
-            KeyboardMode.KHMER -> KhmerFlickLayout.khmerMainRows
-            KeyboardMode.ENGLISH -> KhmerFlickLayout.englishMainRows
-            KeyboardMode.SYMBOLS -> KhmerFlickLayout.symbolRows
-            KeyboardMode.EMOJI -> emptyList()
-        }
+        val main = if (mode == KeyboardMode.ENGLISH) KhmerFlickLayout.englishMainRows else KhmerFlickLayout.khmerMainRows
         rows.addAll(main)
-        rows.add(KhmerFlickLayout.bottomRow(mode))
+        rows.add(KhmerFlickLayout.bottomRow(mode, previousLang))
         return rows
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val rowCount = if (showNumberRow) 5 else 4
+        val rowCount = if (showNumberRow || mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) 5 else 4
         val desiredH = (rowCount * 52f * density * keyHeightScale + suggestionBarHeightPx + 14f * density).toInt() + paddingTop + paddingBottom
         setMeasuredDimension(w, resolveSize(desiredH, heightMeasureSpec))
     }
@@ -276,9 +320,28 @@ class FlickKeyboardView @JvmOverloads constructor(
         buildLayoutRects()
     }
 
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        repeatHandler.removeCallbacksAndMessages(null)
+        velocityTracker?.recycle()
+        velocityTracker = null
+        dismissPreview()
+        themePopup?.dismiss()
+        settingsPopup?.dismiss()
+    }
+
+    override fun computeScroll() {
+        if (emojiScroller.computeScrollOffset()) {
+            emojiScrollY = emojiScroller.currY.toFloat().coerceIn(0f, emojiMaxScrollPx)
+            postInvalidateOnAnimation()
+        }
+    }
+
     private fun buildLayoutRects() {
         keyRects.clear()
         suggestionRects.clear()
+        emojiItemRects.clear()
+        emojiViewportRect.setEmpty()
         if (width <= 0 || height <= 0) return
 
         val leftInset = paddingLeft.toFloat()
@@ -314,10 +377,65 @@ class FlickKeyboardView @JvmOverloads constructor(
             )
         }
 
-        val rows = buildRows()
         val kbTop = topInset + suggestionBarHeightPx + 5f * density
-        val kbHeight = (height - bottomInset - kbTop - 8f * density).coerceAtLeast(1f)
-        val rowH = kbHeight / rows.size
+        val kbBottom = (height - bottomInset - 8f * density).coerceAtLeast(kbTop + 1f)
+        val kbHeight = (kbBottom - kbTop).coerceAtLeast(1f)
+
+        if (mode == KeyboardMode.EMOJI) {
+            val cats = KhmerFlickLayout.samsungEmojiCategories
+            val tabH = (kbHeight * 0.16f).coerceIn(34f * density, 44f * density)
+            val bottomH = (kbHeight * 0.20f).coerceIn(40f * density, 54f * density)
+
+            val tabW = usableW / cats.size.coerceAtLeast(1)
+            cats.forEachIndexed { idx, cat ->
+                val tabRect = RectF(
+                    contentLeft + idx * tabW + keyGapPx / 2f,
+                    kbTop + keyGapPx / 2f,
+                    contentLeft + (idx + 1) * tabW - keyGapPx / 2f,
+                    kbTop + tabH - keyGapPx / 2f
+                )
+                keyRects.add(KeyRect(DualFlickKey("ecat_$idx", cat.icon, idx.toString(), role = KeyRole.EMOJI_CAT_TAB), tabRect))
+            }
+
+            val viewportTop = kbTop + tabH + 4f * density
+            val viewportBottom = (kbBottom - bottomH - 4f * density).coerceAtLeast(viewportTop + 1f)
+            emojiViewportRect.set(contentLeft, viewportTop, contentRight, viewportBottom)
+
+            val cols = 7
+            val gridUsableW = (usableW - 6f * density).coerceAtLeast(cols.toFloat())
+            val cellW = gridUsableW / cols
+            val cellH = 44f * density
+            val emojis = getSupportedEmojis(activeEmojiCatIndex)
+            emojis.forEachIndexed { idx, em ->
+                val r = idx / cols
+                val c = idx % cols
+                val left = contentLeft + c * cellW + keyGapPx / 2f
+                val top = viewportTop + r * cellH + keyGapPx / 2f
+                val right = contentLeft + (c + 1) * cellW - keyGapPx / 2f
+                val bottom = viewportTop + (r + 1) * cellH - keyGapPx / 2f
+                emojiItemRects.add(em to RectF(left, top, right, bottom))
+            }
+            val totalRows = (emojis.size + cols - 1) / cols
+            val totalContentH = totalRows * cellH
+            emojiMaxScrollPx = (totalContentH - emojiViewportRect.height()).coerceAtLeast(0f)
+            emojiScrollY = emojiScrollY.coerceIn(0f, emojiMaxScrollPx)
+
+            val bottomRow = KhmerFlickLayout.bottomRow(mode, previousLang)
+            val totalWeight = bottomRow.sumOf { it.weight.toDouble() }.toFloat()
+            var cursorX = contentLeft
+            val bTop = kbBottom - bottomH + keyGapPx / 2f
+            val bBottom = kbBottom - keyGapPx / 2f
+            bottomRow.forEach { key ->
+                val cellW2 = usableW * (key.weight / totalWeight)
+                val rect = RectF(cursorX + keyGapPx / 2f, bTop, cursorX + cellW2 - keyGapPx / 2f, bBottom)
+                keyRects.add(KeyRect(key, rect))
+                cursorX += cellW2
+            }
+            return
+        }
+
+        val rows = buildRows()
+        val rowH = kbHeight / rows.size.coerceAtLeast(1)
 
         rows.forEachIndexed { rIdx, row ->
             val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat()
@@ -332,6 +450,22 @@ class FlickKeyboardView @JvmOverloads constructor(
                 cursorX += cellW
             }
         }
+    }
+
+    private fun drawEmojiOutlineIcon(canvas: Canvas, rect: RectF, tintColor: Int) {
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val r = (minOf(rect.width(), rect.height()) * 0.27f).coerceIn(7.5f * density, 11f * density)
+        iconStrokePaint.color = tintColor
+        iconFillPaint.color = tintColor
+        canvas.drawCircle(cx, cy, r, iconStrokePaint)
+        val eyeOffsetX = r * 0.34f
+        val eyeOffsetY = r * 0.22f
+        val eyeR = (r * 0.11f).coerceAtLeast(1.1f * density)
+        canvas.drawCircle(cx - eyeOffsetX, cy - eyeOffsetY, eyeR, iconFillPaint)
+        canvas.drawCircle(cx + eyeOffsetX, cy - eyeOffsetY, eyeR, iconFillPaint)
+        smileArcRect.set(cx - r * 0.45f, cy - r * 0.15f, cx + r * 0.45f, cy + r * 0.55f)
+        canvas.drawArc(smileArcRect, 15f, 150f, false, iconStrokePaint)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -349,14 +483,57 @@ class FlickKeyboardView @JvmOverloads constructor(
             canvas.drawText(word, rect.centerX(), y, suggestionPaint)
         }
 
+        if (mode == KeyboardMode.EMOJI && !emojiViewportRect.isEmpty) {
+            canvas.save()
+            canvas.clipRect(emojiViewportRect)
+            canvas.translate(0f, -emojiScrollY)
+            val viewTop = emojiViewportRect.top + emojiScrollY
+            val viewBottom = emojiViewportRect.bottom + emojiScrollY
+            emojiItemRects.forEachIndexed { idx, (emoji, rect) ->
+                if (rect.bottom >= viewTop && rect.top <= viewBottom) {
+                    val isPressed = idx == pressedEmojiIndex
+                    val fill = if (isPressed) keyPressedPaint else keyPaint
+                    canvas.drawRoundRect(rect, 9f * density, 9f * density, fill)
+                    if (currentTheme == KeyboardTheme.ONEUI_LIGHT) {
+                        canvas.drawRoundRect(rect, 9f * density, 9f * density, keyBorderPaint)
+                    }
+                    val y = rect.centerY() - (emojiTextPaint.descent() + emojiTextPaint.ascent()) / 2f
+                    canvas.drawText(emoji, rect.centerX(), y, emojiTextPaint)
+                }
+            }
+            canvas.restore()
+
+            if (emojiMaxScrollPx > 1f) {
+                val trackH = emojiViewportRect.height()
+                val totalH = trackH + emojiMaxScrollPx
+                val thumbH = ((trackH / totalH) * trackH).coerceAtLeast(22f * density)
+                val scrollFraction = (emojiScrollY / emojiMaxScrollPx).coerceIn(0f, 1f)
+                val thumbTop = emojiViewportRect.top + scrollFraction * (trackH - thumbH)
+                val thumbW = 3f * density
+                canvas.drawRoundRect(
+                    emojiViewportRect.right - thumbW,
+                    thumbTop,
+                    emojiViewportRect.right,
+                    thumbTop + thumbH,
+                    thumbW / 2f,
+                    thumbW / 2f,
+                    scrollThumbPaint
+                )
+            }
+        }
+
         for (kr in keyRects) {
             val isPressed = activeKey?.key?.id == kr.key.id
-            val shadowRect = RectF(kr.rect.left, kr.rect.top + 1.5f * density, kr.rect.right, kr.rect.bottom + 1.5f * density)
-            canvas.drawRoundRect(shadowRect, cornerRadiusPx, cornerRadiusPx, keyShadowPaint)
-
             val isActiveEmojiCat = kr.key.role == KeyRole.EMOJI_CAT_TAB && kr.key.bottom?.toIntOrNull() == activeEmojiCatIndex
+            val isBlueActiveKey = (kr.key.role == KeyRole.SYMBOLS_TOGGLE && mode == KeyboardMode.SYMBOLS) ||
+                (kr.key.role == KeyRole.EMOJI_TOGGLE && mode == KeyboardMode.EMOJI)
+            val isBlueKey = kr.key.role == KeyRole.ENTER || isBlueActiveKey
+
+            tempShadowRect.set(kr.rect.left, kr.rect.top + 1.5f * density, kr.rect.right, kr.rect.bottom + 1.5f * density)
+            canvas.drawRoundRect(tempShadowRect, cornerRadiusPx, cornerRadiusPx, keyShadowPaint)
+
             val fillPaint = when {
-                kr.key.role == KeyRole.ENTER -> enterKeyPaint
+                isBlueKey -> enterKeyPaint
                 isPressed || isActiveEmojiCat -> keyPressedPaint
                 kr.key.role == KeyRole.CHARACTER || kr.key.role == KeyRole.EMOJI_ITEM ||
                     kr.key.role == KeyRole.SPACE_CENTER ||
@@ -364,18 +541,20 @@ class FlickKeyboardView @JvmOverloads constructor(
                 else -> actionKeyPaint
             }
             canvas.drawRoundRect(kr.rect, cornerRadiusPx, cornerRadiusPx, fillPaint)
-            if (currentTheme == KeyboardTheme.ONEUI_LIGHT && kr.key.role != KeyRole.ENTER) {
+            if (currentTheme == KeyboardTheme.ONEUI_LIGHT && !isBlueKey) {
                 canvas.drawRoundRect(kr.rect, cornerRadiusPx, cornerRadiusPx, keyBorderPaint)
             }
 
-            if (kr.key.role == KeyRole.ENTER) {
+            if (kr.key.role == KeyRole.EMOJI_TOGGLE) {
+                drawEmojiOutlineIcon(canvas, kr.rect, if (isBlueActiveKey) Color.WHITE else topCharPaint.color)
+            } else if (isBlueKey) {
                 val y = kr.rect.centerY() - (enterTextPaint.descent() + enterTextPaint.ascent()) / 2f
                 canvas.drawText(kr.key.top, kr.rect.centerX(), y, enterTextPaint)
             } else if (kr.key.bottom != null && kr.key.role == KeyRole.CHARACTER) {
                 canvas.drawText(kr.key.top, kr.rect.centerX(), kr.rect.top + 19f * density, topCharPaint)
                 canvas.drawText(kr.key.bottom, kr.rect.centerX(), kr.rect.bottom - 6.5f * density, bottomCharPaint)
             } else if (kr.key.role == KeyRole.SPACE_CENTER) {
-                val spaceLabel = if (mode == KeyboardMode.ENGLISH || (mode == KeyboardMode.SYMBOLS && previousLang == KeyboardMode.ENGLISH)) "Space" else "ដកឃ្លា"
+                val spaceLabel = if (isEnglishEffective()) "Space" else "ដកឃ្លា"
                 val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
                 canvas.drawText(spaceLabel, kr.rect.centerX(), y, topCharPaint)
             } else {
@@ -386,7 +565,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.pointerCount == 2) {
+        if (event.pointerCount == 2 && mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     twoFingerStartY = (event.getY(0) + event.getY(1)) / 2f
@@ -416,6 +595,73 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
+        if (emojiTouchTracking) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    velocityTracker?.addMovement(event)
+                    val dyFromDown = event.y - downY
+                    if (!emojiIsDragging && abs(dyFromDown) > touchSlop) {
+                        emojiIsDragging = true
+                        pressedEmojiIndex = -1
+                    }
+                    if (emojiIsDragging) {
+                        val deltaY = emojiTouchLastY - event.y
+                        emojiScrollY = (emojiScrollY + deltaY).coerceIn(0f, emojiMaxScrollPx)
+                        emojiTouchLastY = event.y
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    velocityTracker?.addMovement(event)
+                    velocityTracker?.computeCurrentVelocity(1000, maxFlingVelocity.toFloat())
+                    val vy = velocityTracker?.yVelocity ?: 0f
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+
+                    if (emojiIsDragging) {
+                        if (abs(vy) > minFlingVelocity && emojiMaxScrollPx > 0f) {
+                            emojiScroller.fling(
+                                0,
+                                emojiScrollY.toInt(),
+                                0,
+                                (-vy).toInt(),
+                                0,
+                                0,
+                                0,
+                                emojiMaxScrollPx.toInt()
+                            )
+                            postInvalidateOnAnimation()
+                        }
+                    } else {
+                        val idx = if (pressedEmojiIndex >= 0) {
+                            pressedEmojiIndex
+                        } else {
+                            emojiItemRects.indexOfFirst { it.second.contains(event.x, event.y + emojiScrollY) }
+                        }
+                        if (idx in emojiItemRects.indices) {
+                            triggerKeyFeedback(KeyRole.CHARACTER)
+                            listener?.onCommitText(emojiItemRects[idx].first)
+                        }
+                    }
+                    emojiTouchTracking = false
+                    emojiIsDragging = false
+                    pressedEmojiIndex = -1
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+                    emojiTouchTracking = false
+                    emojiIsDragging = false
+                    pressedEmojiIndex = -1
+                    invalidate()
+                    return true
+                }
+            }
+        }
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 twoFingerStartY = null
@@ -432,6 +678,22 @@ class FlickKeyboardView @JvmOverloads constructor(
                 if (sug != null) {
                     triggerKeyFeedback(null)
                     listener?.onApplySuggestion(sug.first)
+                    return true
+                }
+
+                if (mode == KeyboardMode.EMOJI && emojiViewportRect.contains(x, y)) {
+                    if (!emojiScroller.isFinished) {
+                        emojiScroller.abortAnimation()
+                    }
+                    emojiTouchTracking = true
+                    emojiIsDragging = false
+                    downX = x
+                    downY = y
+                    emojiTouchLastY = y
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
+                    pressedEmojiIndex = emojiItemRects.indexOfFirst { it.second.contains(x, y + emojiScrollY) }
+                    invalidate()
                     return true
                 }
 
@@ -474,7 +736,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             DragState.SWIPE_LANG -> showPreview(current, "ខ្មែរ ↔ EN", isAccent = true)
                             DragState.FLICK_UP -> showPreview(
                                 current,
-                                if (mode != KeyboardMode.ENGLISH && zeroSpaceEnabled) "ZWSP" else "Space",
+                                if (!isEnglishEffective() && zeroSpaceEnabled) "ZWSP" else "Space",
                                 isAccent = true
                             )
                             else -> dismissPreview()
@@ -546,6 +808,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         previousLang = if (mode == KeyboardMode.ENGLISH) KeyboardMode.ENGLISH else KeyboardMode.KHMER
                         KeyboardMode.SYMBOLS
                     }
+                    requestLayout()
                     buildLayoutRects()
                     invalidate()
                     return true
@@ -563,12 +826,16 @@ class FlickKeyboardView @JvmOverloads constructor(
                     KeyRole.SPACE_CENTER -> {
                         when (finalState) {
                             DragState.SWIPE_LANG -> {
-                                mode = if (mode == KeyboardMode.ENGLISH) KeyboardMode.KHMER else KeyboardMode.ENGLISH
-                                previousLang = mode
+                                val nextLang = if (isEnglishEffective()) KeyboardMode.KHMER else KeyboardMode.ENGLISH
+                                previousLang = nextLang
+                                if (mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
+                                    mode = nextLang
+                                }
+                                requestLayout()
                                 buildLayoutRects()
                             }
                             DragState.FLICK_UP -> {
-                                val out = if (mode != KeyboardMode.ENGLISH && zeroSpaceEnabled) "\u200B" else " "
+                                val out = if (!isEnglishEffective() && zeroSpaceEnabled) "\u200B" else " "
                                 listener?.onCommitText(out)
                             }
                             else -> {
@@ -585,32 +852,30 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
                     KeyRole.SYMBOLS_TOGGLE -> {
                         mode = if (mode == KeyboardMode.SYMBOLS) previousLang else {
-                            previousLang = if (mode == KeyboardMode.ENGLISH) KeyboardMode.ENGLISH else KeyboardMode.KHMER
+                            if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) {
+                                previousLang = mode
+                            }
                             KeyboardMode.SYMBOLS
                         }
-                        buildLayoutRects()
-                    }
-                    KeyRole.LANGUAGE_TOGGLE -> {
-                        mode = if (mode == KeyboardMode.ENGLISH) KeyboardMode.KHMER else KeyboardMode.ENGLISH
-                        previousLang = mode
+                        requestLayout()
                         buildLayoutRects()
                     }
                     KeyRole.EMOJI_TOGGLE -> {
                         mode = if (mode == KeyboardMode.EMOJI) previousLang else {
-                            if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) previousLang = mode
+                            if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) {
+                                previousLang = mode
+                            }
+                            emojiScrollY = 0f
+                            emojiScroller.abortAnimation()
                             KeyboardMode.EMOJI
                         }
+                        requestLayout()
                         buildLayoutRects()
                     }
                     KeyRole.EMOJI_CAT_TAB -> {
-                        val nextIdx = current.key.bottom?.toIntOrNull() ?: 0
-                        if (activeEmojiCatIndex == nextIdx) {
-                            val total = KhmerFlickLayout.samsungEmojiCategories[nextIdx].emojis.size
-                            emojiPageOffset = if ((emojiPageOffset + 1) * 21 < total) emojiPageOffset + 1 else 0
-                        } else {
-                            activeEmojiCatIndex = nextIdx
-                            emojiPageOffset = 0
-                        }
+                        activeEmojiCatIndex = current.key.bottom?.toIntOrNull() ?: 0
+                        emojiScrollY = 0f
+                        emojiScroller.abortAnimation()
                         buildLayoutRects()
                     }
                     KeyRole.EMOJI_ITEM -> listener?.onCommitText(current.key.top)
@@ -657,7 +922,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         getLocationInWindow(loc)
         val w = (76 * density).toInt()
         val h = (48 * density).toInt()
-        val x = (loc[0] + kr.rect.centerX() - w / 2f).toInt().coerceIn(8, width - w - 8)
+        val x = (loc[0] + kr.rect.centerX() - w / 2f).toInt().coerceIn(8, (width - w - 8).coerceAtLeast(8))
         val y = (loc[1] + kr.rect.top - h - 6f * density).toInt()
         if (previewPopup?.isShowing == true) {
             previewPopup?.update(x, y, w, h)
