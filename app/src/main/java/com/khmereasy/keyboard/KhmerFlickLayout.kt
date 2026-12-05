@@ -5,13 +5,14 @@ enum class KeyboardMode {
 }
 
 enum class KeyboardTheme(val id: String, val labelKm: String, val swatchHex: String, val borderHex: String) {
-    ONEUI_LIGHT("oneui-light", "ពណ៌ស", "#FFFFFF", "#CBD5E1"),
-    ONEUI_DARK("oneui-dark", "ពណ៌ខ្មៅ", "#111827", "#475569"),
-    ONEUI_BLUE("oneui-blue", "ពណ៌ខៀវ", "#2563EB", "#60A5FA");
+    ONEUI_WHITE("oneui-blue", "ពណ៌ស", "#FFFFFF", "#CBD5E1"),
+    ONEUI_DARK("oneui-dark", "ពណ៌ខ្មៅ", "#111827", "#475569");
 
     companion object {
-        fun fromId(id: String?): KeyboardTheme =
-            entries.firstOrNull { it.id == id } ?: ONEUI_LIGHT
+        fun fromId(id: String?): KeyboardTheme = when (id) {
+            "oneui-dark" -> ONEUI_DARK
+            else -> ONEUI_WHITE
+        }
     }
 }
 
@@ -53,7 +54,7 @@ object KhmerFlickLayout {
         DualFlickKey("n6", "៦", "៍"),
         DualFlickKey("n7", "៧", "័"),
         DualFlickKey("n8", "៨", "៏"),
-        DualFlickKey("n9", "៩", "៎"),
+        DualFlickKey("n9", "៩", "៌"),
         DualFlickKey("n0", "០", "៑")
     )
 
@@ -121,7 +122,7 @@ object KhmerFlickLayout {
             DualFlickKey("ks1_1", "៙"), DualFlickKey("ks1_2", "៚"),
             DualFlickKey("ks1_3", "៕"), DualFlickKey("ks1_4", "-"),
             DualFlickKey("ks1_5", "="), DualFlickKey("ks1_6", "$"),
-            DualFlickKey("ks1_7", ","), DualFlickKey("ks1_8", "៖"),
+            DualFlickKey("ks1_7", ","), DualFlickKey("ks1_8", "ៈ"),
             DualFlickKey("ks1_9", "\""), DualFlickKey("ks1_10", "&")
         ),
         listOf(
