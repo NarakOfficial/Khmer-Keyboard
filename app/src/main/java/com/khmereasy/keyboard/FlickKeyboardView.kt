@@ -19,6 +19,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.text.TextPaint
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.Gravity
@@ -294,6 +295,15 @@ class FlickKeyboardView @JvmOverloads constructor(
         textSize = 13.5f * density
         textAlign = Paint.Align.CENTER
     }
+    private val sugTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        textSize = 13.5f * density
+        textAlign = Paint.Align.CENTER
+    }
+    private val sugDividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#CBD5E1")
+        strokeWidth = 1f * density
+    }
     private val emojiTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
         textSize = 22f * density
@@ -334,6 +344,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                 topCharPaint.color = Color.parseColor("#0F172A")
                 bottomCharPaint.color = Color.parseColor("#3B82F6")
                 suggestionPaint.color = Color.parseColor("#1E293B")
+                sugTextPaint.color = suggestionPaint.color
+                sugDividerPaint.color = Color.parseColor("#CBD5E1")
                 scrollThumbPaint.color = Color.parseColor("#60A5FA")
             }
             KeyboardTheme.ONEUI_DARK -> {
@@ -349,6 +361,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                 topCharPaint.color = Color.WHITE
                 bottomCharPaint.color = Color.parseColor("#CBD5E1")
                 suggestionPaint.color = Color.WHITE
+                sugTextPaint.color = Color.WHITE
+                sugDividerPaint.color = Color.parseColor("#334155")
                 scrollThumbPaint.color = Color.parseColor("#64748B")
             }
         }
@@ -933,19 +947,33 @@ class FlickKeyboardView @JvmOverloads constructor(
             topInset + suggestionBarHeightPx - 4f * density
         )
 
-        val sugStart = contentLeft + settingsW + 4f * density
+        val sugStart = contentLeft + settingsW + 6f * density
         val sugUsableW = (contentRight - sugStart).coerceAtLeast(1f)
-        val sugCount = suggestions.size.coerceAtLeast(1)
-        val sugW = sugUsableW / sugCount
-        suggestions.forEachIndexed { idx, word ->
-            suggestionRects.add(
-                word to RectF(
-                    sugStart + idx * sugW,
-                    topInset + 2f * density,
-                    sugStart + (idx + 1) * sugW,
-                    topInset + suggestionBarHeightPx - 2f * density
+        if (suggestions.isNotEmpty()) {
+            val gap = 3f * density
+            val availW = (sugUsableW - gap * (suggestions.size - 1)).coerceAtLeast(suggestions.size * 24f)
+            val weights = suggestions.map { w ->
+                (sugTextPaint.measureText(w) + 14f * density).coerceIn(48f * density, 145f * density)
+            }
+            val weightSum = weights.sum().coerceAtLeast(1f)
+            var curX = sugStart
+            suggestions.forEachIndexed { idx, word ->
+                val slotW = if (idx == suggestions.lastIndex) {
+                    (contentRight - curX).coerceAtLeast(24f * density)
+                } else {
+                    (availW * (weights[idx] / weightSum)).coerceAtLeast(24f * density)
+                }
+                val rightX = (curX + slotW).coerceAtMost(contentRight)
+                suggestionRects.add(
+                    word to RectF(
+                        curX,
+                        topInset + 2f * density,
+                        rightX,
+                        topInset + suggestionBarHeightPx - 2f * density
+                    )
                 )
-            )
+                curX = rightX + gap
+            }
         }
 
         val kbTop = topInset + suggestionBarHeightPx + 5f * density
@@ -1086,9 +1114,25 @@ class FlickKeyboardView @JvmOverloads constructor(
         val settingsY = settingsBtnRect.centerY() - (suggestionPaint.descent() + suggestionPaint.ascent()) / 2f
         canvas.drawText("⚙", settingsBtnRect.centerX(), settingsY, suggestionPaint)
 
-        for ((word, rect) in suggestionRects) {
-            val y = rect.centerY() - (suggestionPaint.descent() + suggestionPaint.ascent()) / 2f
-            canvas.drawText(word, rect.centerX(), y, suggestionPaint)
+        sugTextPaint.color = suggestionPaint.color
+        suggestionRects.forEachIndexed { idx, (word, rect) ->
+            if (idx > 0) {
+                val divX = rect.left - 1.5f * density
+                canvas.drawLine(
+                    divX,
+                    rect.top + 7f * density,
+                    divX,
+                    rect.bottom - 7f * density,
+                    sugDividerPaint
+                )
+            }
+            val maxTextW = (rect.width() - 8f * density).coerceAtLeast(8f * density)
+            val fitted = TextUtils.ellipsize(word, sugTextPaint, maxTextW, TextUtils.TruncateAt.END).toString()
+            canvas.save()
+            canvas.clipRect(rect)
+            val y = rect.centerY() - (sugTextPaint.descent() + sugTextPaint.ascent()) / 2f
+            canvas.drawText(fitted, rect.centerX(), y, sugTextPaint)
+            canvas.restore()
         }
 
         if (mode == KeyboardMode.EMOJI && !emojiViewportRect.isEmpty) {

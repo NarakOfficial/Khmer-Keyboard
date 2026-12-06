@@ -238,7 +238,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     private fun recordWordUsage(rawWord: String, weight: Int = 1) {
         val clean = rawWord.trim { it.isWhitespace() || it == '\u200B' || it in setOf('?', '!', '.', ',', '។', '៖') }
-        if (clean.isEmpty()) return
+        if (clean.isEmpty() || clean.length > 22) return
         wordFreq[clean] = (wordFreq[clean] ?: 0) + weight
         val encoded = wordFreq.entries
             .sortedByDescending { it.value }

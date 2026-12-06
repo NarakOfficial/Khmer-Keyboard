@@ -665,7 +665,8 @@ object KhmerFlickLayout {
             val indexMap = HashMap<String, Int>(unique.size)
             unique.forEachIndexed { idx, w -> indexMap[w] = idx }
             return unique.sortedWith(
-                compareByDescending<String> { if (customWords.contains(it)) 1 else 0 }
+                compareBy<String> { if (it.length > 18) 1 else 0 }
+                    .thenByDescending { if (customWords.contains(it)) 1 else 0 }
                     .thenByDescending { wordFreq[it] ?: 0 }
                     .thenBy { indexMap[it] ?: 0 }
             ).take(4)
