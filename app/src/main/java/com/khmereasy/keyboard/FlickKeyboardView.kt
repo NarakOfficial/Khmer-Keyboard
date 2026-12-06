@@ -25,6 +25,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.LinearLayout
 import android.widget.OverScroller
 import android.widget.PopupWindow
@@ -155,11 +156,22 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var primaryPointerId: Int = -1
     private var longPressTargetPointerId: Int = -1
     private var lastSpaceTapMs = 0L
-    private var twoFingerActive = false
-    private var twoFingerStartY0 = 0f
-    private var twoFingerStartY1 = 0f
-    private var twoFingerStartX0 = 0f
-    private var twoFingerStartX1 = 0f
+    private var twoFingerTrackActive = false
+    private var twoFingerGestureLocked = false
+    private var suppressTouchUntilAllUp = false
+    private var twoFingerDidDecide = false
+    private var twoFingerDirection = 0
+    private var twoFingerAnchorX0 = 0f
+    private var twoFingerAnchorY0 = 0f
+    private var twoFingerAnchorX1 = 0f
+    private var twoFingerAnchorY1 = 0f
+    private var twoFingerLockAvgY = 0f
+    private var twoFingerLockBaseProgress = 1f
+    private var twoFingerVelTracker: VelocityTracker? = null
+    private val oneUiEaseInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
+    private var numberRowProgress: Float = if (showNumberRow) 1f else 0f
+    private var numberRowAnimator: ValueAnimator? = null
+    private val numberRowKeyIds = mutableSetOf<String>()
     private var cachedRingerMode: Int = AudioManager.RINGER_MODE_NORMAL
     private var lastRingerCheckMs: Long = 0L
     private var cachedSysSoundOn: Boolean = true
@@ -326,12 +338,45 @@ class FlickKeyboardView @JvmOverloads constructor(
         englishAutoSpell = enabled
     }
 
-    fun setNumberRowVisible(visible: Boolean) {
-        if (showNumberRow != visible) {
+    fun setNumberRowVisible(visible: Boolean, animate: Boolean = false) {
+        if (!animate) {
+            numberRowAnimator?.cancel()
+            val changed = showNumberRow != visible || abs(numberRowProgress - (if (visible) 1f else 0f)) > 0.001f
             showNumberRow = visible
+            numberRowProgress = if (visible) 1f else 0f
+            if (changed) {
+                requestLayout()
+                buildLayoutRects()
+                invalidate()
+            }
+            return
+        }
+        if (showNumberRow != visible || abs(numberRowProgress - (if (visible) 1f else 0f)) > 0.001f) {
+            showNumberRow = visible
+            animateNumberRowTo(visible)
+        }
+    }
+
+    private fun animateNumberRowTo(visible: Boolean) {
+        val target = if (visible) 1f else 0f
+        numberRowAnimator?.cancel()
+        if (abs(numberRowProgress - target) < 0.005f) {
+            numberRowProgress = target
             requestLayout()
             buildLayoutRects()
             invalidate()
+            return
+        }
+        numberRowAnimator = ValueAnimator.ofFloat(numberRowProgress, target).apply {
+            duration = 240L
+            interpolator = oneUiEaseInterpolator
+            addUpdateListener { anim ->
+                numberRowProgress = anim.animatedValue as Float
+                requestLayout()
+                buildLayoutRects()
+                invalidate()
+            }
+            start()
         }
     }
 
@@ -661,7 +706,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             rows.add(KhmerFlickLayout.bottomRow(mode, previousLang))
             return rows
         }
-        if (showNumberRow) {
+        if (showNumberRow || numberRowProgress > 0.001f) {
             rows.add(if (mode == KeyboardMode.ENGLISH) KhmerFlickLayout.englishNumberRow else KhmerFlickLayout.khmerNumberRow)
         }
         val main = if (mode == KeyboardMode.ENGLISH) KhmerFlickLayout.englishMainRows else KhmerFlickLayout.khmerMainRows
@@ -672,8 +717,8 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val rowCount = if (showNumberRow || mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) 5 else 4
-        val desiredH = (rowCount * 52f * density * keyHeightScale + suggestionBarHeightPx + 14f * density).toInt() + paddingTop + paddingBottom
+        val effectiveRows = if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) 5f else (4f + numberRowProgress)
+        val desiredH = (effectiveRows * 52f * density * keyHeightScale + suggestionBarHeightPx + 14f * density).toInt() + paddingTop + paddingBottom
         setMeasuredDimension(w, resolveSize(desiredH, heightMeasureSpec))
     }
 
@@ -722,7 +767,10 @@ class FlickKeyboardView @JvmOverloads constructor(
         repeatHandler.removeCallbacksAndMessages(null)
         pressAnimator?.cancel()
         releaseAnimator?.cancel()
+        numberRowAnimator?.cancel()
         clearAllPointers()
+        twoFingerVelTracker?.recycle()
+        twoFingerVelTracker = null
         velocityTracker?.recycle()
         velocityTracker = null
         previewTextView?.animate()?.cancel()
@@ -843,7 +891,44 @@ class FlickKeyboardView @JvmOverloads constructor(
             return
         }
 
+        numberRowKeyIds.clear()
         val rows = buildRows()
+        val isNormalLayer = mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH
+        val hasNumberRowSlot = isNormalLayer && (showNumberRow || numberRowProgress > 0.001f)
+
+        if (hasNumberRowSlot && rows.size > 1) {
+            val remainingRows = rows.size - 1
+            val totalUnits = (remainingRows.toFloat() + numberRowProgress).coerceAtLeast(1f)
+            val unitH = kbHeight / totalUnits
+            val numRowAreaH = unitH * numberRowProgress
+
+            rows.forEachIndexed { rIdx, row ->
+                val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat()
+                var cursorX = contentLeft
+                val top: Float
+                val bottom: Float
+                if (rIdx == 0) {
+                    val slideOffset = -(1f - numberRowProgress) * unitH * 0.65f
+                    top = kbTop + slideOffset + keyGapPx / 2f
+                    bottom = kbTop + slideOffset + unitH - keyGapPx / 2f
+                } else {
+                    val bodyIdx = rIdx - 1
+                    val bodyTop = kbTop + numRowAreaH
+                    top = bodyTop + bodyIdx * unitH + keyGapPx / 2f
+                    bottom = bodyTop + (bodyIdx + 1) * unitH - keyGapPx / 2f
+                }
+
+                row.forEach { key ->
+                    if (rIdx == 0) numberRowKeyIds.add(key.id)
+                    val cellW = usableW * (key.weight / totalWeight)
+                    val rect = RectF(cursorX + keyGapPx / 2f, top, cursorX + cellW - keyGapPx / 2f, bottom)
+                    keyRects.add(KeyRect(key, rect))
+                    cursorX += cellW
+                }
+            }
+            return
+        }
+
         val rowH = kbHeight / rows.size.coerceAtLeast(1)
 
         rows.forEachIndexed { rIdx, row ->
@@ -935,7 +1020,20 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
+        val kbClipTop = topInset + suggestionBarHeightPx + 2f * density
+        val needsKeyClip = (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) && numberRowProgress < 0.999f
+        if (needsKeyClip) {
+            canvas.save()
+            canvas.clipRect(0f, kbClipTop, width.toFloat(), height.toFloat())
+        }
+
         for (kr in keyRects) {
+            val isAnimNumRowKey = needsKeyClip && numberRowKeyIds.contains(kr.key.id)
+            val numAlphaRatio = if (isAnimNumRowKey) ((numberRowProgress - 0.10f) / 0.90f).coerceIn(0f, 1f) else 1f
+            val numAlphaInt = (numAlphaRatio * 255f).toInt().coerceIn(0, 255)
+            val numScaleX = if (isAnimNumRowKey) (0.94f + 0.06f * numberRowProgress) else 1f
+            val numScaleY = if (isAnimNumRowKey) (0.78f + 0.22f * numberRowProgress) else 1f
+
             val activePs = pointerStates.values.firstOrNull { !it.cancelled && it.keyRect.key.id == kr.key.id }
             val isPressed = activePs != null
             val isReleasing = !isPressed && lastReleasedKey?.key?.id == kr.key.id && releaseAnimProgress > 0.01f
@@ -957,11 +1055,19 @@ class FlickKeyboardView @JvmOverloads constructor(
             val slideY = if (activePs != null && activePs.keyRect.key.role == KeyRole.CHARACTER) {
                 (activePs.flickDy * 0.14f).coerceIn(-2.5f * density, 4.5f * density)
             } else 0f
-            val needsTransform = pressScale < 0.999f || abs(slideX) > 0.1f || abs(slideY) > 0.1f
+            val needsTransform = pressScale < 0.999f || abs(slideX) > 0.1f || abs(slideY) > 0.1f || isAnimNumRowKey
             if (needsTransform) {
                 canvas.save()
                 canvas.translate(slideX, slideY)
-                canvas.scale(pressScale, pressScale, kr.rect.centerX(), kr.rect.centerY())
+                canvas.scale(pressScale * numScaleX, pressScale * numScaleY, kr.rect.centerX(), kr.rect.centerY())
+            }
+
+            if (isAnimNumRowKey) {
+                keyShadowPaint.alpha = numAlphaInt
+                keyPaint.alpha = numAlphaInt
+                keyPressedPaint.alpha = numAlphaInt
+                topCharPaint.alpha = numAlphaInt
+                bottomCharPaint.alpha = numAlphaInt
             }
 
             tempShadowRect.set(kr.rect.left, kr.rect.top + 1.5f * density, kr.rect.right, kr.rect.bottom + 1.5f * density)
@@ -990,7 +1096,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     val savedTopAlpha = topCharPaint.alpha
                     val savedBotSize = bottomCharPaint.textSize
                     val savedBotColor = bottomCharPaint.color
-                    topCharPaint.alpha = (255f * (1f - 0.68f * flickProg)).toInt().coerceIn(60, 255)
+                    topCharPaint.alpha = (savedTopAlpha * (1f - 0.68f * flickProg)).toInt().coerceIn(0, 255)
                     canvas.drawText(kr.key.top, kr.rect.centerX(), topY, topCharPaint)
                     topCharPaint.alpha = savedTopAlpha
 
@@ -1016,9 +1122,21 @@ class FlickKeyboardView @JvmOverloads constructor(
                 canvas.drawText(kr.key.top, kr.rect.centerX(), y, topCharPaint)
             }
 
+            if (isAnimNumRowKey) {
+                keyShadowPaint.alpha = 255
+                keyPaint.alpha = 255
+                keyPressedPaint.alpha = 255
+                topCharPaint.alpha = 255
+                bottomCharPaint.alpha = 255
+            }
+
             if (needsTransform) {
                 canvas.restore()
             }
+        }
+
+        if (needsKeyClip) {
+            canvas.restore()
         }
     }
 
@@ -1030,7 +1148,36 @@ class FlickKeyboardView @JvmOverloads constructor(
         pointerStates.clear()
         primaryPointerId = -1
         longPressTargetPointerId = -1
-        twoFingerActive = false
+        twoFingerTrackActive = false
+    }
+
+    private fun resetTwoFingerState() {
+        twoFingerTrackActive = false
+        twoFingerGestureLocked = false
+        twoFingerDidDecide = false
+        twoFingerDirection = 0
+        twoFingerVelTracker?.recycle()
+        twoFingerVelTracker = null
+    }
+
+    private fun finishTwoFingerRowToggle() {
+        if (twoFingerDidDecide) return
+        twoFingerDidDecide = true
+        twoFingerVelTracker?.computeCurrentVelocity(1000, maxFlingVelocity.toFloat())
+        val vy = twoFingerVelTracker?.yVelocity ?: 0f
+        val targetVisible = when {
+            vy < -180f * density -> true
+            vy > 180f * density -> false
+            twoFingerDirection < 0 -> true
+            twoFingerDirection > 0 -> false
+            else -> numberRowProgress >= 0.5f
+        }
+        if (vibrationEnabled) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        showNumberRow = targetVisible
+        listener?.onNumberRowVisibleChanged(targetVisible)
+        animateNumberRowTo(targetVisible)
     }
 
     private fun findHitKey(x: Float, y: Float): KeyRect? {
@@ -1372,10 +1519,60 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
+        if (suppressTouchUntilAllUp) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    if (twoFingerGestureLocked && !twoFingerDidDecide) {
+                        twoFingerVelTracker?.addMovement(event)
+                        if (event.pointerCount >= 2) {
+                            val curAvgY = (event.getY(0) + event.getY(1)) / 2f
+                            val deltaY = curAvgY - twoFingerLockAvgY
+                            val dragSpan = 46f * density
+                            numberRowProgress = (twoFingerLockBaseProgress - deltaY / dragSpan).coerceIn(0f, 1f)
+                            requestLayout()
+                            buildLayoutRects()
+                            invalidate()
+                        }
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    if (twoFingerGestureLocked && !twoFingerDidDecide) {
+                        twoFingerVelTracker?.addMovement(event)
+                        finishTwoFingerRowToggle()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (twoFingerGestureLocked && !twoFingerDidDecide) {
+                        twoFingerVelTracker?.addMovement(event)
+                        finishTwoFingerRowToggle()
+                    }
+                    suppressTouchUntilAllUp = false
+                    resetTwoFingerState()
+                    clearAllPointers()
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    suppressTouchUntilAllUp = false
+                    resetTwoFingerState()
+                    clearAllPointers()
+                    if (abs(numberRowProgress - (if (showNumberRow) 1f else 0f)) > 0.005f) {
+                        animateNumberRowTo(showNumberRow)
+                    }
+                    invalidate()
+                    return true
+                }
+                else -> return true
+            }
+        }
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 clearAllPointers()
-                twoFingerActive = false
+                resetTwoFingerState()
+                suppressTouchUntilAllUp = false
                 val x = event.x
                 val y = event.y
                 if (settingsBtnRect.contains(x, y)) {
@@ -1423,17 +1620,25 @@ class FlickKeyboardView @JvmOverloads constructor(
                 ) {
                     val p0 = pointerStates.values.elementAt(0)
                     val p1 = pointerStates.values.elementAt(1)
-                    if (!p0.committed && !p1.committed && abs(p1.downTime - p0.downTime) < 180L) {
-                        twoFingerActive = true
-                        twoFingerStartX0 = p0.downX
-                        twoFingerStartY0 = p0.downY
-                        twoFingerStartX1 = p1.downX
-                        twoFingerStartY1 = p1.downY
+                    if (!p0.committed && !p1.committed && abs(p1.downTime - p0.downTime) < 350L) {
+                        val idx0 = event.findPointerIndex(p0.pointerId)
+                        val idx1 = event.findPointerIndex(p1.pointerId)
+                        if (idx0 >= 0 && idx1 >= 0) {
+                            twoFingerTrackActive = true
+                            twoFingerGestureLocked = false
+                            twoFingerDidDecide = false
+                            twoFingerAnchorX0 = event.getX(idx0)
+                            twoFingerAnchorY0 = event.getY(idx0)
+                            twoFingerAnchorX1 = event.getX(idx1)
+                            twoFingerAnchorY1 = event.getY(idx1)
+                            twoFingerVelTracker?.recycle()
+                            twoFingerVelTracker = VelocityTracker.obtain().apply { addMovement(event) }
+                        }
                     } else {
-                        twoFingerActive = false
+                        twoFingerTrackActive = false
                     }
                 } else {
-                    twoFingerActive = false
+                    twoFingerTrackActive = false
                 }
                 return handled || pointerStates.isNotEmpty()
             }
@@ -1441,45 +1646,41 @@ class FlickKeyboardView @JvmOverloads constructor(
             MotionEvent.ACTION_MOVE -> {
                 if (pointerStates.isEmpty()) return false
 
-                if (twoFingerActive && event.pointerCount == 2 && mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
+                if (twoFingerTrackActive && event.pointerCount == 2 && mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
                     val psList = pointerStates.values.toList()
                     if (psList.size == 2 && !psList[0].committed && !psList[1].committed) {
+                        twoFingerVelTracker?.addMovement(event)
                         val idx0 = event.findPointerIndex(psList[0].pointerId)
                         val idx1 = event.findPointerIndex(psList[1].pointerId)
                         if (idx0 >= 0 && idx1 >= 0) {
-                            val dx0 = event.getX(idx0) - twoFingerStartX0
-                            val dy0 = event.getY(idx0) - twoFingerStartY0
-                            val dx1 = event.getX(idx1) - twoFingerStartX1
-                            val dy1 = event.getY(idx1) - twoFingerStartY1
-                            val swipeThresh = 34f * density
-                            if (dy0 < -swipeThresh && dy1 < -swipeThresh &&
-                                abs(dy0) > abs(dx0) * 1.25f && abs(dy1) > abs(dx1) * 1.25f && !showNumberRow
-                            ) {
-                                psList[0].cancelled = true
-                                psList[1].cancelled = true
+                            val dx0 = event.getX(idx0) - twoFingerAnchorX0
+                            val dy0 = event.getY(idx0) - twoFingerAnchorY0
+                            val dx1 = event.getX(idx1) - twoFingerAnchorX1
+                            val dy1 = event.getY(idx1) - twoFingerAnchorY1
+                            val avgDy = (dy0 + dy1) / 2f
+                            val avgDx = (dx0 + dx1) / 2f
+                            val minFingerTravel = 8f * density
+                            val avgTrigger = 12f * density
+                            val sameUp = dy0 < -minFingerTravel && dy1 < -minFingerTravel &&
+                                avgDy < -avgTrigger && -avgDy >= abs(avgDx) * 0.60f
+                            val sameDown = dy0 > minFingerTravel && dy1 > minFingerTravel &&
+                                avgDy > avgTrigger && avgDy >= abs(avgDx) * 0.60f
+                            if (sameUp || sameDown) {
+                                twoFingerGestureLocked = true
+                                suppressTouchUntilAllUp = true
+                                twoFingerDidDecide = false
+                                twoFingerDirection = if (sameUp) -1 else 1
+                                twoFingerLockBaseProgress = numberRowProgress
+                                twoFingerLockAvgY = (event.getY(idx0) + event.getY(idx1)) / 2f
+                                repeatHandler.removeCallbacks(repeatBackspaceRunnable)
+                                repeatHandler.removeCallbacks(longPressThemeRunnable)
                                 clearAllPointers()
                                 forceDismissPreview()
-                                showNumberRow = true
-                                listener?.onNumberRowVisibleChanged(true)
-                                requestLayout()
-                                buildLayoutRects()
+                                if (vibrationEnabled) {
+                                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                }
                                 invalidate()
                                 return true
-                            } else if (dy0 > swipeThresh && dy1 > swipeThresh &&
-                                abs(dy0) > abs(dx0) * 1.25f && abs(dy1) > abs(dx1) * 1.25f && showNumberRow
-                            ) {
-                                psList[0].cancelled = true
-                                psList[1].cancelled = true
-                                clearAllPointers()
-                                forceDismissPreview()
-                                showNumberRow = false
-                                listener?.onNumberRowVisibleChanged(false)
-                                requestLayout()
-                                buildLayoutRects()
-                                invalidate()
-                                return true
-                            } else if (abs(dy0 - dy1) > 26f * density || abs(dx0) > 24f * density || abs(dx1) > 24f * density) {
-                                twoFingerActive = false
                             }
                         }
                     }
@@ -1539,7 +1740,37 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_POINTER_UP -> {
-                twoFingerActive = false
+                if (twoFingerTrackActive && event.pointerCount == 2 && pointerStates.size == 2 &&
+                    mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI
+                ) {
+                    val psList = pointerStates.values.toList()
+                    val idx0 = event.findPointerIndex(psList[0].pointerId)
+                    val idx1 = event.findPointerIndex(psList[1].pointerId)
+                    if (idx0 >= 0 && idx1 >= 0) {
+                        twoFingerVelTracker?.addMovement(event)
+                        twoFingerVelTracker?.computeCurrentVelocity(1000, maxFlingVelocity.toFloat())
+                        val vy = twoFingerVelTracker?.yVelocity ?: 0f
+                        val dy0 = event.getY(idx0) - twoFingerAnchorY0
+                        val dy1 = event.getY(idx1) - twoFingerAnchorY1
+                        val avgDy = (dy0 + dy1) / 2f
+                        val fastUp = dy0 < -6f * density && dy1 < -6f * density && (avgDy < -10f * density || vy < -200f * density)
+                        val fastDown = dy0 > 6f * density && dy1 > 6f * density && (avgDy > 10f * density || vy > 200f * density)
+                        if (fastUp || fastDown) {
+                            twoFingerGestureLocked = true
+                            suppressTouchUntilAllUp = true
+                            twoFingerDidDecide = false
+                            twoFingerDirection = if (fastUp) -1 else 1
+                            repeatHandler.removeCallbacks(repeatBackspaceRunnable)
+                            repeatHandler.removeCallbacks(longPressThemeRunnable)
+                            clearAllPointers()
+                            forceDismissPreview()
+                            finishTwoFingerRowToggle()
+                            invalidate()
+                            return true
+                        }
+                    }
+                }
+                twoFingerTrackActive = false
                 val idx = event.actionIndex
                 val pid = event.getPointerId(idx)
                 val upX = event.getX(idx)
@@ -1577,7 +1808,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_UP -> {
-                twoFingerActive = false
+                resetTwoFingerState()
+                suppressTouchUntilAllUp = false
                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                 repeatHandler.removeCallbacks(longPressThemeRunnable)
                 longPressTargetPointerId = -1
@@ -1604,6 +1836,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                resetTwoFingerState()
+                suppressTouchUntilAllUp = false
                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                 repeatHandler.removeCallbacks(longPressThemeRunnable)
                 forceDismissPreview()
@@ -1884,16 +2118,16 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         fun tabLabel(id: String): String = when (id) {
             "clipboard" -> "Clipboard"
-            "saved" -> "រក្សាទុក"
-            "sound" -> "សំឡេង"
-            else -> "ទំហំ"
+            "saved" -> "Saved"
+            "sound" -> "Sound"
+            else -> "Size"
         }
 
         fun toggleLabel(id: String): String = when (id) {
-            "sound" -> "សំឡេងចុច"
-            "vibration" -> "រំញ័រពេលចុច"
+            "sound" -> "Key Sound"
+            "vibration" -> "Vibration"
             "autospell" -> "Auto-Spell EN"
-            else -> "ជួរលេខ"
+            else -> "Number Row"
         }
 
         fun toggleState(id: String): Boolean = when (id) {
@@ -1922,7 +2156,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
                 "numrow" -> {
                     val next = !showNumberRow
-                    setNumberRowVisible(next)
+                    setNumberRowVisible(next, animate = true)
                     listener?.onNumberRowVisibleChanged(next)
                 }
             }
@@ -2025,7 +2259,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 setTextColor(textMain)
             })
             pillRow.addView(TextView(context).apply {
-                text = if (isOn) "បើក" else "បិទ"
+                text = if (isOn) "ON" else "OFF"
                 textSize = 10f
                 setTextColor(Color.WHITE)
                 setPadding((7 * density).toInt(), (2 * density).toInt(), (7 * density).toInt(), (2 * density).toInt())
@@ -2176,7 +2410,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
             if (isEditMode) {
                 bodyList.addView(TextView(context).apply {
-                    text = "រៀបលំដាប់ Tab (ឆ្វេង → ស្ដាំ)"
+                    text = "Reorder Tabs (Left → Right)"
                     textSize = 11.5f
                     setTextColor(subText)
                     setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
@@ -2219,7 +2453,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
 
                 bodyList.addView(TextView(context).apply {
-                    text = "រៀបទីតាំង & បិទ/បើកប៊ូតុងកំណត់រហ័ស"
+                    text = "Quick Toggles (Reorder & Show/Hide)"
                     textSize = 11.5f
                     setTextColor(subText)
                     setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
@@ -2247,7 +2481,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         alpha = if (visible) 1f else 0.55f
                     })
                     row.addView(makeReorderButton(
-                        if (visible) "បង្ហាញ" else "លាក់",
+                        if (visible) "Show" else "Hide",
                         true,
                         if (visible) "#1A73E8" else "#94A3B8",
                         Color.WHITE
@@ -2274,7 +2508,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
 
                 bodyList.addView(TextView(context).apply {
-                    text = "កំណត់លំដាប់ដូចដើម (Reset)"
+                    text = "Reset to Default"
                     textSize = 12f
                     gravity = Gravity.CENTER
                     setTextColor(Color.parseColor("#DC2626"))
@@ -2294,7 +2528,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 "clipboard" -> {
                     if (clipboardHistory.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
-                            text = "មិនទាន់មានអត្ថបទក្នុង Clipboard ទេ"
+                            text = "Clipboard is empty"
                             textSize = 13f
                             setPadding((8 * density).toInt(), (16 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
                             setTextColor(subText)
@@ -2319,7 +2553,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 }
                             })
                             row.addView(TextView(context).apply {
-                                text = "លុប"
+                                text = "Delete"
                                 textSize = 12f
                                 setTextColor(Color.parseColor("#DC2626"))
                                 setPadding((8 * density).toInt(), 0, 0, 0)
@@ -2336,14 +2570,14 @@ class FlickKeyboardView @JvmOverloads constructor(
                     val saved = listener?.getSavedWords().orEmpty()
                     if (saved.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
-                            text = "មិនទាន់មានពាក្យរក្សាទុកទេ"
+                            text = "No saved words yet (Double-tap Space to save)"
                             textSize = 12.5f
                             setPadding((8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
                             setTextColor(subText)
                         })
                     } else {
                         bodyList.addView(TextView(context).apply {
-                            text = "លុបពាក្យរក្សាទុកទាំងអស់"
+                            text = "Clear All Saved Words"
                             textSize = 12.5f
                             setTextColor(Color.parseColor("#DC2626"))
                             setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
@@ -2365,7 +2599,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 setTextColor(textMain)
                             })
                             row.addView(TextView(context).apply {
-                                text = "លុប"
+                                text = "Delete"
                                 textSize = 12.5f
                                 setTextColor(Color.parseColor("#DC2626"))
                                 setPadding((10 * density).toInt(), 0, 0, 0)
@@ -2455,7 +2689,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
 
                     addSliderControl(
-                        "កម្រិតសំឡេងចុច (Volume)",
+                        "Key Volume",
                         "${(soundVolume * 100).toInt()}%",
                         80,
                         ((soundVolume - 0.2f) * 100f).toInt()
@@ -2468,7 +2702,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
                 else -> {
                     addSliderControl(
-                        "កម្ពស់ក្តារចុច",
+                        "Keyboard Height",
                         "${(keyHeightScale * 100).toInt()}%",
                         43,
                         ((keyHeightScale - 0.82f) * 100f).toInt()
@@ -2480,7 +2714,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
 
                     addSliderControl(
-                        "គែមគ្រាប់ប៊ូតុង (Corner Radius)",
+                        "Corner Radius",
                         "${keyCornerRadiusDp.toInt()}dp",
                         18,
                         (keyCornerRadiusDp - 2f).toInt()
@@ -2492,7 +2726,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
 
                     addSliderControl(
-                        "ទំហំអក្សរលើក្តារចុច (Text Size)",
+                        "Key Text Size",
                         "${(keyTextScale * 100).toInt()}%",
                         54,
                         ((keyTextScale - 0.78f) * 100f).toInt()
