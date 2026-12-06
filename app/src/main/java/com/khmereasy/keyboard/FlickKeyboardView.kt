@@ -99,9 +99,13 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity
     private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity
-    private val flickThresholdPx = 22f * density
+    private val flickThresholdPx = 14f * density
+    private val flickReleaseThresholdPx = 6f * density
+    private val flickMinVelocityPx = 320f * density
     private val swipeDeleteStartPx = 34f * density
-    private val swipeLangThresholdPx = 26f * density
+    private val swipeDeleteStepPx = 22f * density
+    private val swipeLangThresholdPx = 22f * density
+    private val keyHitMarginPx = 22f * density
     private val suggestionBarHeightPx = 40f * density
     private val keyGapPx = 4.5f * density
     private var cornerRadiusPx = keyCornerRadiusDp * density
@@ -122,34 +126,61 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var emojiMaxScrollPx = 0f
     private var emojiTouchTracking = false
     private var emojiIsDragging = false
+    private var emojiDownX = 0f
+    private var emojiDownY = 0f
     private var emojiTouchLastY = 0f
     private var pressedEmojiIndex = -1
     private val supportedEmojiCache = HashMap<Int, List<String>>()
 
-    private var activeKey: KeyRect? = null
-    private var dragState: DragState = DragState.TAP
-    private var downX = 0f
-    private var downY = 0f
-    private var deletedSteps = 0
+    private data class PointerState(
+        val pointerId: Int,
+        var keyRect: KeyRect,
+        val downX: Float,
+        val downY: Float,
+        val downTime: Long,
+        var lastX: Float = downX,
+        var lastY: Float = downY,
+        var dragState: DragState = DragState.TAP,
+        var flickProgress: Float = 0f,
+        var flickDx: Float = 0f,
+        var flickDy: Float = 0f,
+        var deletedSteps: Int = 0,
+        var longPressHandled: Boolean = false,
+        var committed: Boolean = false,
+        var cancelled: Boolean = false,
+        var velocityTracker: VelocityTracker? = null
+    )
+
+    private val pointerStates = linkedMapOf<Int, PointerState>()
+    private var primaryPointerId: Int = -1
+    private var longPressTargetPointerId: Int = -1
     private var lastSpaceTapMs = 0L
-    private var longPressHandled = false
-    private var twoFingerStartY: Float? = null
+    private var twoFingerActive = false
+    private var twoFingerStartY0 = 0f
+    private var twoFingerStartY1 = 0f
+    private var twoFingerStartX0 = 0f
+    private var twoFingerStartX1 = 0f
+    private var cachedRingerMode: Int = AudioManager.RINGER_MODE_NORMAL
+    private var lastRingerCheckMs: Long = 0L
+    private var cachedSysSoundOn: Boolean = true
+    private var lastSysSoundCheckMs: Long = 0L
 
     private val repeatHandler = Handler(Looper.getMainLooper())
     private val repeatBackspaceRunnable = object : Runnable {
         override fun run() {
-            if (activeKey?.key?.role == KeyRole.BACKSPACE) {
+            val hasBackspace = pointerStates.values.any { !it.cancelled && it.keyRect.key.role == KeyRole.BACKSPACE }
+            if (hasBackspace) {
                 listener?.onBackspace()
-                repeatHandler.postDelayed(this, 65L)
+                repeatHandler.postDelayed(this, 60L)
             }
         }
     }
     private val longPressThemeRunnable = Runnable {
-        val current = activeKey
-        if (current?.key?.role == KeyRole.SYMBOLS_TOGGLE) {
-            longPressHandled = true
+        val current = pointerStates[longPressTargetPointerId]
+        if (current != null && !current.cancelled && !current.committed && current.keyRect.key.role == KeyRole.SYMBOLS_TOGGLE) {
+            current.longPressHandled = true
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            showThemePickerPopup(current)
+            showThemePickerPopup(current.keyRect)
             invalidate()
         }
     }
@@ -158,7 +189,13 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var previewTextView: TextView? = null
     private var lastPreviewLabel: String = ""
     private var lastPreviewAccent: Boolean = false
-    private var previewDismissPending = false
+    private var cachedPreviewBgLightNormal: GradientDrawable? = null
+    private var cachedPreviewBgLightAccent: GradientDrawable? = null
+    private var cachedPreviewBgDarkNormal: GradientDrawable? = null
+    private var cachedPreviewBgDarkAccent: GradientDrawable? = null
+    private val idleDismissPreviewRunnable = Runnable {
+        previewPopup?.dismiss()
+    }
     private var pressAnimProgress = 0f
     private var pressAnimator: ValueAnimator? = null
     private var lastReleasedKey: KeyRect? = null
@@ -176,6 +213,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
     private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0") }
     private val keyPressedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F1F5F9") }
+    private val keyFlickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#DBEAFE") }
     private val actionKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F3F4F6") }
     private val enterKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1A73E8") }
     private val toolbarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -226,6 +264,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     fun setTheme(theme: KeyboardTheme) {
         currentTheme = theme
+        invalidatePreviewBgCache()
         when (theme) {
             KeyboardTheme.ONEUI_WHITE -> {
                 bgPaint.color = Color.parseColor("#E4ECF7")
@@ -233,6 +272,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 keyBorderPaint.color = Color.TRANSPARENT
                 keyShadowPaint.color = Color.parseColor("#C2D2EB")
                 keyPressedPaint.color = Color.parseColor("#DCEAFE")
+                keyFlickPaint.color = Color.parseColor("#C7DDFC")
                 actionKeyPaint.color = Color.parseColor("#CDD9EC")
                 enterKeyPaint.color = Color.parseColor("#1A73E8")
                 toolbarPaint.color = Color.parseColor("#EFF4FB")
@@ -247,6 +287,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 keyBorderPaint.color = Color.TRANSPARENT
                 keyShadowPaint.color = Color.parseColor("#0B0D11")
                 keyPressedPaint.color = Color.parseColor("#243B61")
+                keyFlickPaint.color = Color.parseColor("#1D4ED8")
                 actionKeyPaint.color = Color.parseColor("#22262F")
                 enterKeyPaint.color = Color.parseColor("#2563EB")
                 toolbarPaint.color = Color.parseColor("#1E2128")
@@ -269,6 +310,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     fun setKeyCornerRadiusDp(dp: Float) {
         keyCornerRadiusDp = dp.coerceIn(2f, 20f)
         cornerRadiusPx = keyCornerRadiusDp * density
+        invalidatePreviewBgCache()
         invalidate()
     }
 
@@ -294,7 +336,8 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     fun resetToMainLayer() {
-        dismissPreview()
+        forceDismissPreview()
+        clearAllPointers()
         themePopup?.dismiss()
         settingsPopup?.dismiss()
         if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) {
@@ -519,8 +562,12 @@ class FlickKeyboardView @JvmOverloads constructor(
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
         if (forcePreview || soundEnabled) {
-            val ringer = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
-            if (!forcePreview && ringer != AudioManager.RINGER_MODE_NORMAL) return
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastRingerCheckMs > 1200L) {
+                cachedRingerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+                lastRingerCheckMs = nowMs
+            }
+            if (!forcePreview && cachedRingerMode != AudioManager.RINGER_MODE_NORMAL) return
             ensureSoundPool()
             val roleKey = when (role) {
                 KeyRole.BACKSPACE -> "del"
@@ -531,13 +578,16 @@ class FlickKeyboardView @JvmOverloads constructor(
             val vol = soundVolume.coerceIn(0.2f, 1.0f)
 
             if (soundProfile == KeyboardSoundProfile.SYSTEM) {
-                val sysTouchSoundOn = try {
-                    Settings.System.getInt(context.contentResolver, Settings.System.SOUND_EFFECTS_ENABLED, 1) == 1
-                } catch (_: Throwable) {
-                    true
+                if (nowMs - lastSysSoundCheckMs > 1200L) {
+                    cachedSysSoundOn = try {
+                        Settings.System.getInt(context.contentResolver, Settings.System.SOUND_EFFECTS_ENABLED, 1) == 1
+                    } catch (_: Throwable) {
+                        true
+                    }
+                    lastSysSoundCheckMs = nowMs
                 }
                 val sysVol = audioManager?.getStreamVolume(AudioManager.STREAM_SYSTEM) ?: 0
-                if (sysTouchSoundOn && sysVol > 0) {
+                if (cachedSysSoundOn && sysVol > 0) {
                     val fx = when (role) {
                         KeyRole.BACKSPACE -> AudioManager.FX_KEYPRESS_DELETE
                         KeyRole.ENTER -> AudioManager.FX_KEYPRESS_RETURN
@@ -639,8 +689,8 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun startPressAnim() {
         pressAnimator?.cancel()
-        pressAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 65L
+        pressAnimator = ValueAnimator.ofFloat(0.55f, 1f).apply {
+            duration = 38L
             interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->
                 pressAnimProgress = anim.animatedValue as Float
@@ -654,7 +704,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         releaseAnimator?.cancel()
         lastReleasedKey = released
         releaseAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
-            duration = 115L
+            duration = 75L
             interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->
                 releaseAnimProgress = anim.animatedValue as Float
@@ -672,9 +722,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         repeatHandler.removeCallbacksAndMessages(null)
         pressAnimator?.cancel()
         releaseAnimator?.cancel()
+        clearAllPointers()
         velocityTracker?.recycle()
         velocityTracker = null
-        previewDismissPending = false
         previewTextView?.animate()?.cancel()
         previewPopup?.dismiss()
         themePopup?.dismiss()
@@ -886,21 +936,31 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
 
         for (kr in keyRects) {
-            val isPressed = activeKey?.key?.id == kr.key.id
+            val activePs = pointerStates.values.firstOrNull { !it.cancelled && it.keyRect.key.id == kr.key.id }
+            val isPressed = activePs != null
             val isReleasing = !isPressed && lastReleasedKey?.key?.id == kr.key.id && releaseAnimProgress > 0.01f
+            val isFlickEngaged = activePs != null && (activePs.dragState == DragState.FLICK_DOWN || activePs.dragState == DragState.FLICK_UP)
+            val flickProg = activePs?.flickProgress ?: 0f
             val isActiveEmojiCat = kr.key.role == KeyRole.EMOJI_CAT_TAB && kr.key.bottom?.toIntOrNull() == activeEmojiCatIndex
             val isBlueActiveKey = (kr.key.role == KeyRole.SYMBOLS_TOGGLE && mode == KeyboardMode.SYMBOLS) ||
                 (kr.key.role == KeyRole.EMOJI_TOGGLE && mode == KeyboardMode.EMOJI)
             val isBlueKey = kr.key.role == KeyRole.ENTER || isBlueActiveKey
 
             val pressScale = when {
-                isPressed -> 1f - 0.055f * pressAnimProgress
-                isReleasing -> 1f - 0.055f * releaseAnimProgress
+                isPressed -> 1f - 0.045f * pressAnimProgress
+                isReleasing -> 1f - 0.045f * releaseAnimProgress
                 else -> 1f
             }
-            val needsScale = pressScale < 0.999f
-            if (needsScale) {
+            val slideX = if (activePs != null && activePs.keyRect.key.role == KeyRole.CHARACTER) {
+                (activePs.flickDx * 0.14f).coerceIn(-3.5f * density, 3.5f * density)
+            } else 0f
+            val slideY = if (activePs != null && activePs.keyRect.key.role == KeyRole.CHARACTER) {
+                (activePs.flickDy * 0.14f).coerceIn(-2.5f * density, 4.5f * density)
+            } else 0f
+            val needsTransform = pressScale < 0.999f || abs(slideX) > 0.1f || abs(slideY) > 0.1f
+            if (needsTransform) {
                 canvas.save()
+                canvas.translate(slideX, slideY)
                 canvas.scale(pressScale, pressScale, kr.rect.centerX(), kr.rect.centerY())
             }
 
@@ -909,6 +969,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
             val fillPaint = when {
                 isBlueKey -> enterKeyPaint
+                isFlickEngaged -> keyFlickPaint
                 isPressed || isReleasing || isActiveEmojiCat -> keyPressedPaint
                 kr.key.role == KeyRole.CHARACTER || kr.key.role == KeyRole.EMOJI_ITEM ||
                     kr.key.role == KeyRole.SPACE_CENTER ||
@@ -925,8 +986,27 @@ class FlickKeyboardView @JvmOverloads constructor(
             } else if (kr.key.bottom != null && kr.key.role == KeyRole.CHARACTER) {
                 val topY = kr.rect.top + kr.rect.height() * 0.41f - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
                 val botY = kr.rect.top + kr.rect.height() * 0.77f - (bottomCharPaint.descent() + bottomCharPaint.ascent()) / 2f
-                canvas.drawText(kr.key.top, kr.rect.centerX(), topY, topCharPaint)
-                canvas.drawText(kr.key.bottom, kr.rect.centerX(), botY, bottomCharPaint)
+                if (flickProg > 0.05f) {
+                    val savedTopAlpha = topCharPaint.alpha
+                    val savedBotSize = bottomCharPaint.textSize
+                    val savedBotColor = bottomCharPaint.color
+                    topCharPaint.alpha = (255f * (1f - 0.68f * flickProg)).toInt().coerceIn(60, 255)
+                    canvas.drawText(kr.key.top, kr.rect.centerX(), topY, topCharPaint)
+                    topCharPaint.alpha = savedTopAlpha
+
+                    val boostScale = 1f + 0.32f * flickProg
+                    bottomCharPaint.textSize = savedBotSize * boostScale
+                    if (isFlickEngaged) {
+                        bottomCharPaint.color = if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE else Color.parseColor("#1D4ED8")
+                    }
+                    val liftedBotY = botY - (4.5f * density * flickProg)
+                    canvas.drawText(kr.key.bottom, kr.rect.centerX(), liftedBotY, bottomCharPaint)
+                    bottomCharPaint.textSize = savedBotSize
+                    bottomCharPaint.color = savedBotColor
+                } else {
+                    canvas.drawText(kr.key.top, kr.rect.centerX(), topY, topCharPaint)
+                    canvas.drawText(kr.key.bottom, kr.rect.centerX(), botY, bottomCharPaint)
+                }
             } else if (kr.key.role == KeyRole.SPACE_CENTER) {
                 val spaceLabel = if (isEnglishEffective()) "Space" else "ដកឃ្លា"
                 val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
@@ -936,50 +1016,300 @@ class FlickKeyboardView @JvmOverloads constructor(
                 canvas.drawText(kr.key.top, kr.rect.centerX(), y, topCharPaint)
             }
 
-            if (needsScale) {
+            if (needsTransform) {
                 canvas.restore()
             }
         }
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.pointerCount == 2 && mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_POINTER_DOWN -> {
-                    twoFingerStartY = (event.getY(0) + event.getY(1)) / 2f
-                    dismissPreview()
-                    activeKey = null
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val startY = twoFingerStartY ?: return true
-                    val avgY = (event.getY(0) + event.getY(1)) / 2f
-                    val dy = avgY - startY
-                    if (dy < -36f * density && !showNumberRow) {
-                        showNumberRow = true
-                        twoFingerStartY = null
-                        listener?.onNumberRowVisibleChanged(true)
-                        requestLayout()
-                        buildLayoutRects()
-                        invalidate()
-                    } else if (dy > 36f * density && showNumberRow) {
-                        showNumberRow = false
-                        twoFingerStartY = null
-                        listener?.onNumberRowVisibleChanged(false)
-                        requestLayout()
-                        buildLayoutRects()
-                        invalidate()
-                    }
-                    return true
-                }
+    private fun clearAllPointers() {
+        for (ps in pointerStates.values) {
+            ps.velocityTracker?.recycle()
+            ps.velocityTracker = null
+        }
+        pointerStates.clear()
+        primaryPointerId = -1
+        longPressTargetPointerId = -1
+        twoFingerActive = false
+    }
+
+    private fun findHitKey(x: Float, y: Float): KeyRect? {
+        keyRects.firstOrNull { it.rect.contains(x, y) }?.let { return it }
+        if (y < paddingTop + suggestionBarHeightPx - 4f * density) return null
+        var best: KeyRect? = null
+        var bestDistSq = keyHitMarginPx * keyHitMarginPx
+        for (kr in keyRects) {
+            val r = kr.rect
+            val cx = x.coerceIn(r.left, r.right)
+            val cy = y.coerceIn(r.top, r.bottom)
+            val dx = x - cx
+            val dy = y - cy
+            val distSq = dx * dx + dy * dy
+            if (distSq <= bestDistSq) {
+                bestDistSq = distSq
+                best = kr
+            }
+        }
+        return best
+    }
+
+    private fun evaluateDragState(ps: PointerState, curX: Float, curY: Float, isRelease: Boolean): DragState {
+        val dx = curX - ps.downX
+        val dy = curY - ps.downY
+        val key = ps.keyRect.key
+        var vx = 0f
+        var vy = 0f
+        if (isRelease) {
+            ps.velocityTracker?.computeCurrentVelocity(1000, maxFlingVelocity.toFloat())
+            vx = ps.velocityTracker?.xVelocity ?: 0f
+            vy = ps.velocityTracker?.yVelocity ?: 0f
+        }
+
+        if (key.role == KeyRole.SPACE_CENTER) {
+            return when {
+                ps.dragState == DragState.SWIPE_LANG && abs(dx) > 10f * density -> DragState.SWIPE_LANG
+                abs(dx) > swipeLangThresholdPx && abs(dx) > abs(dy) * 1.05f -> DragState.SWIPE_LANG
+                isRelease && abs(vx) > flickMinVelocityPx && abs(dx) > 9f * density && abs(dx) > abs(dy) * 1.1f -> DragState.SWIPE_LANG
+                ps.dragState == DragState.FLICK_UP && dy < -flickReleaseThresholdPx -> DragState.FLICK_UP
+                dy < -flickThresholdPx && -dy >= abs(dx) * 0.60f -> DragState.FLICK_UP
+                isRelease && vy < -flickMinVelocityPx && dy < -7f * density && -dy >= abs(dx) * 0.60f -> DragState.FLICK_UP
+                else -> DragState.TAP
             }
         }
 
+        if (key.role == KeyRole.CHARACTER) {
+            if (ps.dragState == DragState.SWIPE_DELETE ||
+                (ps.dragState != DragState.FLICK_DOWN && dx < -swipeDeleteStartPx && abs(dx) > abs(dy) * 1.25f)
+            ) {
+                return DragState.SWIPE_DELETE
+            }
+            if (ps.dragState == DragState.SWIPE_RIGHT ||
+                (ps.dragState != DragState.FLICK_DOWN && dx > 48f * density && abs(dx) > abs(dy) * 1.4f)
+            ) {
+                return DragState.SWIPE_RIGHT
+            }
+            if (key.bottom != null) {
+                if (ps.dragState == DragState.FLICK_DOWN && dy > flickReleaseThresholdPx) {
+                    return DragState.FLICK_DOWN
+                }
+                if (dy > flickThresholdPx && dy >= abs(dx) * 0.65f) {
+                    return DragState.FLICK_DOWN
+                }
+                if (isRelease && vy > flickMinVelocityPx && dy > 7f * density && dy >= abs(dx) * 0.65f) {
+                    return DragState.FLICK_DOWN
+                }
+            }
+            return DragState.TAP
+        }
+
+        if (key.role == KeyRole.SPACE_LEFT_PUNCT || key.role == KeyRole.SPACE_RIGHT_PUNCT) {
+            if (ps.dragState == DragState.FLICK_UP && dy < -flickReleaseThresholdPx) {
+                return DragState.FLICK_UP
+            }
+            if (dy < -flickThresholdPx && -dy >= abs(dx) * 0.60f) {
+                return DragState.FLICK_UP
+            }
+            if (isRelease && vy < -flickMinVelocityPx && dy < -7f * density && -dy >= abs(dx) * 0.60f) {
+                return DragState.FLICK_UP
+            }
+        }
+
+        return DragState.TAP
+    }
+
+    private fun updatePreviewForPointer(ps: PointerState) {
+        val dx = ps.lastX - ps.downX
+        val dy = ps.lastY - ps.downY
+        when (ps.keyRect.key.role) {
+            KeyRole.CHARACTER -> {
+                when (ps.dragState) {
+                    DragState.SWIPE_DELETE -> showPreview(ps.keyRect, "⌫", isAccent = false, glideDx = dx, glideDy = dy)
+                    DragState.SWIPE_RIGHT -> showPreview(ps.keyRect, "!@#", isAccent = true, glideDx = dx, glideDy = dy)
+                    DragState.FLICK_DOWN -> showPreview(
+                        ps.keyRect,
+                        ps.keyRect.key.bottom ?: ps.keyRect.key.top,
+                        isAccent = true,
+                        glideDx = dx,
+                        glideDy = dy
+                    )
+                    else -> showPreview(ps.keyRect, ps.keyRect.key.top, isAccent = false, glideDx = dx, glideDy = dy)
+                }
+            }
+            KeyRole.SPACE_LEFT_PUNCT, KeyRole.SPACE_RIGHT_PUNCT -> {
+                if (ps.dragState == DragState.FLICK_UP) {
+                    showPreview(ps.keyRect, ps.keyRect.key.bottom ?: "", isAccent = true, glideDx = dx, glideDy = dy)
+                } else {
+                    dismissPreview()
+                }
+            }
+            KeyRole.SPACE_CENTER -> {
+                when (ps.dragState) {
+                    DragState.SWIPE_LANG -> showPreview(ps.keyRect, "ខ្មែរ ↔ EN", isAccent = true, glideDx = dx, glideDy = dy)
+                    DragState.FLICK_UP -> showPreview(
+                        ps.keyRect,
+                        if (!isEnglishEffective() && zeroSpaceEnabled) "ZWSP" else "Space",
+                        isAccent = true,
+                        glideDx = dx,
+                        glideDy = dy
+                    )
+                    else -> dismissPreview()
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun flushOlderPointers(beforeTime: Long) {
+        val pending = pointerStates.values
+            .filter {
+                !it.committed &&
+                    !it.cancelled &&
+                    it.downTime <= beforeTime &&
+                    (it.keyRect.key.role == KeyRole.CHARACTER ||
+                        it.keyRect.key.role == KeyRole.SPACE_CENTER ||
+                        it.keyRect.key.role == KeyRole.SPACE_LEFT_PUNCT ||
+                        it.keyRect.key.role == KeyRole.SPACE_RIGHT_PUNCT ||
+                        it.keyRect.key.role == KeyRole.ENTER)
+            }
+            .sortedBy { it.downTime }
+        for (older in pending) {
+            commitPointer(older, older.lastX, older.lastY)
+        }
+    }
+
+    private fun commitPointer(ps: PointerState, upX: Float, upY: Float) {
+        if (ps.committed || ps.cancelled) return
+        ps.committed = true
+        if (ps.longPressHandled) return
+
+        val finalState = evaluateDragState(ps, upX, upY, isRelease = true)
+        if (finalState == DragState.SWIPE_DELETE || ps.deletedSteps > 0) {
+            if (ps.deletedSteps == 0) {
+                listener?.onBackspace()
+            }
+            return
+        }
+        if (finalState == DragState.SWIPE_RIGHT) {
+            mode = if (mode == KeyboardMode.SYMBOLS) previousLang else {
+                previousLang = if (mode == KeyboardMode.ENGLISH) KeyboardMode.ENGLISH else KeyboardMode.KHMER
+                KeyboardMode.SYMBOLS
+            }
+            requestLayout()
+            buildLayoutRects()
+            return
+        }
+
+        when (ps.keyRect.key.role) {
+            KeyRole.CHARACTER -> {
+                val out = if (finalState == DragState.FLICK_DOWN) ps.keyRect.key.bottom ?: ps.keyRect.key.top else ps.keyRect.key.top
+                listener?.onCommitText(out)
+            }
+            KeyRole.SPACE_LEFT_PUNCT, KeyRole.SPACE_RIGHT_PUNCT -> {
+                val out = if (finalState == DragState.FLICK_UP) ps.keyRect.key.bottom ?: ps.keyRect.key.top else ps.keyRect.key.top
+                listener?.onCommitText(out)
+            }
+            KeyRole.SPACE_CENTER -> {
+                when (finalState) {
+                    DragState.SWIPE_LANG -> {
+                        val nextLang = if (isEnglishEffective()) KeyboardMode.KHMER else KeyboardMode.ENGLISH
+                        previousLang = nextLang
+                        if (mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
+                            mode = nextLang
+                        }
+                        requestLayout()
+                        buildLayoutRects()
+                    }
+                    DragState.FLICK_UP -> {
+                        val out = if (!isEnglishEffective() && zeroSpaceEnabled) "\u200B" else " "
+                        listener?.onCommitText(out)
+                    }
+                    else -> {
+                        val now = System.currentTimeMillis()
+                        if (now - lastSpaceTapMs < 360L) {
+                            lastSpaceTapMs = 0L
+                            listener?.onSaveLastWord()
+                        } else {
+                            lastSpaceTapMs = now
+                            listener?.onCommitText(" ")
+                        }
+                    }
+                }
+            }
+            KeyRole.SYMBOLS_TOGGLE -> {
+                mode = if (mode == KeyboardMode.SYMBOLS) previousLang else {
+                    if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) {
+                        previousLang = mode
+                    }
+                    KeyboardMode.SYMBOLS
+                }
+                requestLayout()
+                buildLayoutRects()
+            }
+            KeyRole.EMOJI_TOGGLE -> {
+                mode = if (mode == KeyboardMode.EMOJI) previousLang else {
+                    if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) {
+                        previousLang = mode
+                    }
+                    emojiScrollY = 0f
+                    emojiScroller.abortAnimation()
+                    KeyboardMode.EMOJI
+                }
+                requestLayout()
+                buildLayoutRects()
+            }
+            KeyRole.EMOJI_CAT_TAB -> {
+                activeEmojiCatIndex = ps.keyRect.key.bottom?.toIntOrNull() ?: 0
+                emojiScrollY = 0f
+                emojiScroller.abortAnimation()
+                buildLayoutRects()
+            }
+            KeyRole.EMOJI_ITEM -> listener?.onCommitText(ps.keyRect.key.top)
+            KeyRole.BACKSPACE -> Unit
+            KeyRole.ENTER -> listener?.onEnter()
+        }
+    }
+
+    private fun handleKeyDownPointer(pid: Int, x: Float, y: Float, downTime: Long, event: MotionEvent): Boolean {
+        val hit = findHitKey(x, y) ?: return false
+        val vt = VelocityTracker.obtain().apply { addMovement(event) }
+        val ps = PointerState(
+            pointerId = pid,
+            keyRect = hit,
+            downX = x,
+            downY = y,
+            downTime = downTime,
+            velocityTracker = vt
+        )
+        pointerStates[pid] = ps
+        primaryPointerId = pid
+        lastReleasedKey = null
+        releaseAnimator?.cancel()
+        startPressAnim()
+        triggerKeyFeedback(hit.key.role)
+
+        if (hit.key.role == KeyRole.BACKSPACE) {
+            listener?.onBackspace()
+            repeatHandler.removeCallbacks(repeatBackspaceRunnable)
+            repeatHandler.postDelayed(repeatBackspaceRunnable, 340L)
+        } else if (hit.key.role == KeyRole.SYMBOLS_TOGGLE) {
+            longPressTargetPointerId = pid
+            repeatHandler.removeCallbacks(longPressThemeRunnable)
+            repeatHandler.postDelayed(longPressThemeRunnable, 420L)
+        } else if (hit.key.role == KeyRole.CHARACTER) {
+            showPreview(hit, hit.key.top, isAccent = false)
+        } else {
+            dismissPreview()
+        }
+        invalidate()
+        return true
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
         if (emojiTouchTracking) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
                     velocityTracker?.addMovement(event)
-                    val dyFromDown = event.y - downY
+                    val dyFromDown = event.y - emojiDownY
                     if (!emojiIsDragging && abs(dyFromDown) > touchSlop) {
                         emojiIsDragging = true
                         pressedEmojiIndex = -1
@@ -1044,9 +1374,8 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                twoFingerStartY = null
-                deletedSteps = 0
-                longPressHandled = false
+                clearAllPointers()
+                twoFingerActive = false
                 val x = event.x
                 val y = event.y
                 if (settingsBtnRect.contains(x, y)) {
@@ -1067,8 +1396,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
                     emojiTouchTracking = true
                     emojiIsDragging = false
-                    downX = x
-                    downY = y
+                    emojiDownX = x
+                    emojiDownY = y
                     emojiTouchLastY = y
                     velocityTracker?.recycle()
                     velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
@@ -1077,195 +1406,199 @@ class FlickKeyboardView @JvmOverloads constructor(
                     return true
                 }
 
-                val hit = keyRects.firstOrNull { it.rect.contains(x, y) } ?: return false
-                activeKey = hit
-                dragState = DragState.TAP
-                downX = x
-                downY = y
-                lastReleasedKey = null
-                releaseAnimator?.cancel()
-                startPressAnim()
-                triggerKeyFeedback(hit.key.role)
+                val pid = event.getPointerId(0)
+                return handleKeyDownPointer(pid, x, y, event.eventTime, event)
+            }
 
-                if (hit.key.role == KeyRole.BACKSPACE) {
-                    listener?.onBackspace()
-                    repeatHandler.postDelayed(repeatBackspaceRunnable, 360L)
-                } else if (hit.key.role == KeyRole.SYMBOLS_TOGGLE) {
-                    repeatHandler.postDelayed(longPressThemeRunnable, 420L)
-                } else if (hit.key.role == KeyRole.CHARACTER) {
-                    showPreview(hit, hit.key.top, isAccent = false)
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val idx = event.actionIndex
+                val pid = event.getPointerId(idx)
+                val x = event.getX(idx)
+                val y = event.getY(idx)
+                val handled = handleKeyDownPointer(pid, x, y, event.eventTime, event)
+                if (event.pointerCount == 2 &&
+                    mode != KeyboardMode.SYMBOLS &&
+                    mode != KeyboardMode.EMOJI &&
+                    pointerStates.size == 2
+                ) {
+                    val p0 = pointerStates.values.elementAt(0)
+                    val p1 = pointerStates.values.elementAt(1)
+                    if (!p0.committed && !p1.committed && abs(p1.downTime - p0.downTime) < 180L) {
+                        twoFingerActive = true
+                        twoFingerStartX0 = p0.downX
+                        twoFingerStartY0 = p0.downY
+                        twoFingerStartX1 = p1.downX
+                        twoFingerStartY1 = p1.downY
+                    } else {
+                        twoFingerActive = false
+                    }
+                } else {
+                    twoFingerActive = false
+                }
+                return handled || pointerStates.isNotEmpty()
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (pointerStates.isEmpty()) return false
+
+                if (twoFingerActive && event.pointerCount == 2 && mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
+                    val psList = pointerStates.values.toList()
+                    if (psList.size == 2 && !psList[0].committed && !psList[1].committed) {
+                        val idx0 = event.findPointerIndex(psList[0].pointerId)
+                        val idx1 = event.findPointerIndex(psList[1].pointerId)
+                        if (idx0 >= 0 && idx1 >= 0) {
+                            val dx0 = event.getX(idx0) - twoFingerStartX0
+                            val dy0 = event.getY(idx0) - twoFingerStartY0
+                            val dx1 = event.getX(idx1) - twoFingerStartX1
+                            val dy1 = event.getY(idx1) - twoFingerStartY1
+                            val swipeThresh = 34f * density
+                            if (dy0 < -swipeThresh && dy1 < -swipeThresh &&
+                                abs(dy0) > abs(dx0) * 1.25f && abs(dy1) > abs(dx1) * 1.25f && !showNumberRow
+                            ) {
+                                psList[0].cancelled = true
+                                psList[1].cancelled = true
+                                clearAllPointers()
+                                forceDismissPreview()
+                                showNumberRow = true
+                                listener?.onNumberRowVisibleChanged(true)
+                                requestLayout()
+                                buildLayoutRects()
+                                invalidate()
+                                return true
+                            } else if (dy0 > swipeThresh && dy1 > swipeThresh &&
+                                abs(dy0) > abs(dx0) * 1.25f && abs(dy1) > abs(dx1) * 1.25f && showNumberRow
+                            ) {
+                                psList[0].cancelled = true
+                                psList[1].cancelled = true
+                                clearAllPointers()
+                                forceDismissPreview()
+                                showNumberRow = false
+                                listener?.onNumberRowVisibleChanged(false)
+                                requestLayout()
+                                buildLayoutRects()
+                                invalidate()
+                                return true
+                            } else if (abs(dy0 - dy1) > 26f * density || abs(dx0) > 24f * density || abs(dx1) > 24f * density) {
+                                twoFingerActive = false
+                            }
+                        }
+                    }
+                }
+
+                for (i in 0 until event.pointerCount) {
+                    val pid = event.getPointerId(i)
+                    val ps = pointerStates[pid] ?: continue
+                    if (ps.cancelled || ps.committed) continue
+                    val x = event.getX(i)
+                    val y = event.getY(i)
+                    ps.lastX = x
+                    ps.lastY = y
+                    ps.velocityTracker?.addMovement(event)
+
+                    val dx = x - ps.downX
+                    val dy = y - ps.downY
+                    ps.flickDx = dx
+                    ps.flickDy = dy
+
+                    if (pid == longPressTargetPointerId && (abs(dx) > 18f * density || abs(dy) > 18f * density)) {
+                        repeatHandler.removeCallbacks(longPressThemeRunnable)
+                    }
+
+                    ps.flickProgress = when {
+                        ps.keyRect.key.role == KeyRole.CHARACTER && ps.keyRect.key.bottom != null && dy > 0f ->
+                            ((dy - 3f * density) / (flickThresholdPx - 3f * density)).coerceIn(0f, 1f)
+                        (ps.keyRect.key.role == KeyRole.SPACE_LEFT_PUNCT ||
+                            ps.keyRect.key.role == KeyRole.SPACE_RIGHT_PUNCT ||
+                            ps.keyRect.key.role == KeyRole.SPACE_CENTER) && dy < 0f ->
+                            ((-dy - 3f * density) / (flickThresholdPx - 3f * density)).coerceIn(0f, 1f)
+                        else -> 0f
+                    }
+
+                    val newState = evaluateDragState(ps, x, y, isRelease = false)
+                    if (newState == DragState.SWIPE_DELETE) {
+                        val targetSteps = 1 + ((-dx - swipeDeleteStartPx) / swipeDeleteStepPx).toInt().coerceAtLeast(0)
+                        while (ps.deletedSteps < targetSteps) {
+                            ps.deletedSteps++
+                            listener?.onBackspace()
+                        }
+                    }
+
+                    if (newState != ps.dragState) {
+                        ps.dragState = newState
+                        if (vibrationEnabled && (newState == DragState.FLICK_DOWN || newState == DragState.FLICK_UP || newState == DragState.SWIPE_LANG)) {
+                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                    }
+
+                    if (pid == primaryPointerId) {
+                        updatePreviewForPointer(ps)
+                    }
                 }
                 invalidate()
                 return true
             }
 
-            MotionEvent.ACTION_MOVE -> {
-                val current = activeKey ?: return false
-                val dx = event.x - downX
-                val dy = event.y - downY
-                if (abs(dx) > 18f * density || abs(dy) > 18f * density) {
+            MotionEvent.ACTION_POINTER_UP -> {
+                twoFingerActive = false
+                val idx = event.actionIndex
+                val pid = event.getPointerId(idx)
+                val upX = event.getX(idx)
+                val upY = event.getY(idx)
+                if (pid == longPressTargetPointerId) {
                     repeatHandler.removeCallbacks(longPressThemeRunnable)
+                    longPressTargetPointerId = -1
                 }
-
-                if (current.key.role == KeyRole.SPACE_CENTER) {
-                    val nextState = when {
-                        abs(dx) > swipeLangThresholdPx && abs(dx) > abs(dy) -> DragState.SWIPE_LANG
-                        dy < -flickThresholdPx -> DragState.FLICK_UP
-                        else -> DragState.TAP
+                val ps = pointerStates.remove(pid)
+                if (ps != null) {
+                    ps.velocityTracker?.addMovement(event)
+                    if (ps.keyRect.key.role == KeyRole.BACKSPACE &&
+                        pointerStates.values.none { !it.cancelled && it.keyRect.key.role == KeyRole.BACKSPACE }
+                    ) {
+                        repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                     }
-                    if (nextState != dragState) {
-                        dragState = nextState
-                        when (nextState) {
-                            DragState.SWIPE_LANG -> showPreview(current, "ខ្មែរ ↔ EN", isAccent = true)
-                            DragState.FLICK_UP -> showPreview(
-                                current,
-                                if (!isEnglishEffective() && zeroSpaceEnabled) "ZWSP" else "Space",
-                                isAccent = true
-                            )
-                            else -> dismissPreview()
-                        }
-                        invalidate()
+                    if (!ps.cancelled) {
+                        flushOlderPointers(ps.downTime)
+                        commitPointer(ps, upX, upY)
+                        startReleaseAnim(ps.keyRect)
                     }
-                    return true
+                    ps.velocityTracker?.recycle()
+                    ps.velocityTracker = null
                 }
-
-                if (current.key.role == KeyRole.CHARACTER && dx < -swipeDeleteStartPx && abs(dx) > abs(dy) * 1.15f) {
-                    dragState = DragState.SWIPE_DELETE
-                    if (deletedSteps == 0) {
-                        deletedSteps = 1
-                        listener?.onBackspace()
-                    }
-                    showPreview(current, "⌫", isAccent = false)
-                    invalidate()
-                    return true
+                if (pointerStates.isEmpty()) {
+                    primaryPointerId = -1
+                    dismissPreview()
+                } else {
+                    val rem = pointerStates.values.lastOrNull { !it.cancelled && !it.committed }
+                    primaryPointerId = rem?.pointerId ?: -1
+                    if (rem == null) dismissPreview()
                 }
-
-                val newState = when {
-                    current.key.role == KeyRole.CHARACTER && dx > 52f * density && abs(dx) > abs(dy) * 1.35f ->
-                        DragState.SWIPE_RIGHT
-                    current.key.role in listOf(KeyRole.SPACE_LEFT_PUNCT, KeyRole.SPACE_RIGHT_PUNCT) && dy < -flickThresholdPx ->
-                        DragState.FLICK_UP
-                    current.key.role == KeyRole.CHARACTER && current.key.bottom != null && dy > flickThresholdPx && dy >= abs(dx) * 0.85f ->
-                        DragState.FLICK_DOWN
-                    else -> DragState.TAP
-                }
-
-                if (newState != dragState) {
-                    dragState = newState
-                    when (newState) {
-                        DragState.SWIPE_RIGHT -> showPreview(current, "!@#", isAccent = true)
-                        DragState.FLICK_DOWN -> showPreview(current, current.key.bottom ?: current.key.top, isAccent = true)
-                        DragState.FLICK_UP -> showPreview(current, current.key.bottom ?: "", isAccent = true)
-                        DragState.TAP -> if (current.key.role == KeyRole.CHARACTER) showPreview(current, current.key.top, isAccent = false)
-                        else -> Unit
-                    }
-                    invalidate()
-                }
+                invalidate()
                 return true
             }
 
             MotionEvent.ACTION_UP -> {
+                twoFingerActive = false
                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                 repeatHandler.removeCallbacks(longPressThemeRunnable)
-                val current = activeKey ?: return false
-                val finalState = dragState
+                longPressTargetPointerId = -1
+
+                val idx = event.actionIndex
+                val pid = event.getPointerId(idx)
+                val upX = event.getX(idx)
+                val upY = event.getY(idx)
+                val ps = pointerStates.remove(pid)
+                if (ps != null) {
+                    ps.velocityTracker?.addMovement(event)
+                    if (!ps.cancelled) {
+                        flushOlderPointers(ps.downTime)
+                        commitPointer(ps, upX, upY)
+                        startReleaseAnim(ps.keyRect)
+                    }
+                    ps.velocityTracker?.recycle()
+                    ps.velocityTracker = null
+                }
+                clearAllPointers()
                 dismissPreview()
-                startReleaseAnim(current)
-                activeKey = null
-                dragState = DragState.TAP
-
-                if (longPressHandled) {
-                    longPressHandled = false
-                    invalidate()
-                    return true
-                }
-
-                if (finalState == DragState.SWIPE_DELETE || deletedSteps > 0) {
-                    if (deletedSteps == 0) {
-                        listener?.onBackspace()
-                    }
-                    invalidate()
-                    return true
-                }
-                if (finalState == DragState.SWIPE_RIGHT) {
-                    mode = if (mode == KeyboardMode.SYMBOLS) previousLang else {
-                        previousLang = if (mode == KeyboardMode.ENGLISH) KeyboardMode.ENGLISH else KeyboardMode.KHMER
-                        KeyboardMode.SYMBOLS
-                    }
-                    requestLayout()
-                    buildLayoutRects()
-                    invalidate()
-                    return true
-                }
-
-                when (current.key.role) {
-                    KeyRole.CHARACTER -> {
-                        val out = if (finalState == DragState.FLICK_DOWN) current.key.bottom ?: current.key.top else current.key.top
-                        listener?.onCommitText(out)
-                    }
-                    KeyRole.SPACE_LEFT_PUNCT, KeyRole.SPACE_RIGHT_PUNCT -> {
-                        val out = if (finalState == DragState.FLICK_UP) current.key.bottom ?: current.key.top else current.key.top
-                        listener?.onCommitText(out)
-                    }
-                    KeyRole.SPACE_CENTER -> {
-                        when (finalState) {
-                            DragState.SWIPE_LANG -> {
-                                val nextLang = if (isEnglishEffective()) KeyboardMode.KHMER else KeyboardMode.ENGLISH
-                                previousLang = nextLang
-                                if (mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
-                                    mode = nextLang
-                                }
-                                requestLayout()
-                                buildLayoutRects()
-                            }
-                            DragState.FLICK_UP -> {
-                                val out = if (!isEnglishEffective() && zeroSpaceEnabled) "\u200B" else " "
-                                listener?.onCommitText(out)
-                            }
-                            else -> {
-                                val now = System.currentTimeMillis()
-                                if (now - lastSpaceTapMs < 360L) {
-                                    lastSpaceTapMs = 0L
-                                    listener?.onSaveLastWord()
-                                } else {
-                                    lastSpaceTapMs = now
-                                    listener?.onCommitText(" ")
-                                }
-                            }
-                        }
-                    }
-                    KeyRole.SYMBOLS_TOGGLE -> {
-                        mode = if (mode == KeyboardMode.SYMBOLS) previousLang else {
-                            if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) {
-                                previousLang = mode
-                            }
-                            KeyboardMode.SYMBOLS
-                        }
-                        requestLayout()
-                        buildLayoutRects()
-                    }
-                    KeyRole.EMOJI_TOGGLE -> {
-                        mode = if (mode == KeyboardMode.EMOJI) previousLang else {
-                            if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) {
-                                previousLang = mode
-                            }
-                            emojiScrollY = 0f
-                            emojiScroller.abortAnimation()
-                            KeyboardMode.EMOJI
-                        }
-                        requestLayout()
-                        buildLayoutRects()
-                    }
-                    KeyRole.EMOJI_CAT_TAB -> {
-                        activeEmojiCatIndex = current.key.bottom?.toIntOrNull() ?: 0
-                        emojiScrollY = 0f
-                        emojiScroller.abortAnimation()
-                        buildLayoutRects()
-                    }
-                    KeyRole.EMOJI_ITEM -> listener?.onCommitText(current.key.top)
-                    KeyRole.BACKSPACE -> Unit
-                    KeyRole.ENTER -> listener?.onEnter()
-                }
                 invalidate()
                 return true
             }
@@ -1273,11 +1606,9 @@ class FlickKeyboardView @JvmOverloads constructor(
             MotionEvent.ACTION_CANCEL -> {
                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                 repeatHandler.removeCallbacks(longPressThemeRunnable)
-                dismissPreview()
-                activeKey?.let { startReleaseAnim(it) }
-                activeKey = null
-                dragState = DragState.TAP
-                longPressHandled = false
+                forceDismissPreview()
+                pointerStates.values.firstOrNull()?.let { startReleaseAnim(it.keyRect) }
+                clearAllPointers()
                 invalidate()
                 return true
             }
@@ -1285,30 +1616,57 @@ class FlickKeyboardView @JvmOverloads constructor(
         return super.onTouchEvent(event)
     }
 
-    private fun buildPreviewBackground(isAccent: Boolean): GradientDrawable {
+    private fun invalidatePreviewBgCache() {
+        cachedPreviewBgLightNormal = null
+        cachedPreviewBgLightAccent = null
+        cachedPreviewBgDarkNormal = null
+        cachedPreviewBgDarkAccent = null
+    }
+
+    private fun getPreviewBackground(isAccent: Boolean): GradientDrawable {
+        val isDark = currentTheme == KeyboardTheme.ONEUI_DARK
+        when {
+            !isDark && !isAccent -> cachedPreviewBgLightNormal?.let { return it }
+            !isDark && isAccent -> cachedPreviewBgLightAccent?.let { return it }
+            isDark && !isAccent -> cachedPreviewBgDarkNormal?.let { return it }
+            else -> cachedPreviewBgDarkAccent?.let { return it }
+        }
         val fillColor = when {
-            isAccent && currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2563EB")
+            isAccent && isDark -> Color.parseColor("#2563EB")
             isAccent -> Color.parseColor("#1A73E8")
-            currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#383E4B")
+            isDark -> Color.parseColor("#383E4B")
             else -> Color.WHITE
         }
         val strokeColor = when {
-            isAccent && currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#60A5FA")
+            isAccent && isDark -> Color.parseColor("#60A5FA")
             isAccent -> Color.parseColor("#1D4ED8")
-            currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#4B5563")
+            isDark -> Color.parseColor("#4B5563")
             else -> Color.parseColor("#CBD5E1")
         }
-        return GradientDrawable().apply {
+        val drawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = cornerRadiusPx
             setColor(fillColor)
             setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
         }
+        when {
+            !isDark && !isAccent -> cachedPreviewBgLightNormal = drawable
+            !isDark && isAccent -> cachedPreviewBgLightAccent = drawable
+            isDark && !isAccent -> cachedPreviewBgDarkNormal = drawable
+            else -> cachedPreviewBgDarkAccent = drawable
+        }
+        return drawable
     }
 
-    private fun showPreview(kr: KeyRect, label: String, isAccent: Boolean) {
+    private fun showPreview(
+        kr: KeyRect,
+        label: String,
+        isAccent: Boolean,
+        glideDx: Float = 0f,
+        glideDy: Float = 0f
+    ) {
         if (label.isEmpty()) return
-        previewDismissPending = false
+        repeatHandler.removeCallbacks(idleDismissPreviewRunnable)
         if (previewPopup == null) {
             val tv = TextView(context).apply {
                 gravity = Gravity.CENTER
@@ -1325,8 +1683,10 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         val tv = previewTextView ?: return
         tv.animate().cancel()
-        tv.text = label
-        tv.background = buildPreviewBackground(isAccent)
+        if (lastPreviewLabel != label) {
+            tv.text = label
+        }
+        tv.background = getPreviewBackground(isAccent)
         tv.setTextColor(
             if (isAccent || currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE else Color.parseColor("#0F172A")
         )
@@ -1336,43 +1696,39 @@ class FlickKeyboardView @JvmOverloads constructor(
         val measuredTextW = tv.paint.measureText(label)
         val w = (measuredTextW + 28f * density).toInt().coerceAtLeast((54 * density).toInt())
         val h = (52 * density).toInt()
-        val x = (loc[0] + kr.rect.centerX() - w / 2f).toInt().coerceIn(8, (width - w - 8).coerceAtLeast(8))
-        val y = (loc[1] + kr.rect.top - h - 6f * density).toInt()
+        val offsetX = (glideDx * 0.35f).coerceIn(-10f * density, 10f * density)
+        val offsetY = (glideDy * 0.28f).coerceIn(-8f * density, 12f * density)
+        val x = (loc[0] + kr.rect.centerX() - w / 2f + offsetX).toInt().coerceIn(8, (width - w - 8).coerceAtLeast(8))
+        val y = (loc[1] + kr.rect.top - h - 6f * density + offsetY).toInt()
 
         tv.pivotX = w / 2f
         tv.pivotY = h.toFloat()
 
         if (previewPopup?.isShowing == true) {
             previewPopup?.update(x, y, w, h)
-            if (lastPreviewLabel != label || lastPreviewAccent != isAccent) {
-                tv.scaleX = 0.90f
-                tv.scaleY = 0.90f
-                tv.alpha = 1f
+            tv.visibility = View.VISIBLE
+            tv.alpha = 1f
+            if (isAccent && (lastPreviewLabel != label || lastPreviewAccent != isAccent)) {
+                tv.scaleX = 0.92f
+                tv.scaleY = 0.92f
                 tv.animate()
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(75L)
+                    .setDuration(50L)
                     .setInterpolator(DecelerateInterpolator())
                     .start()
             } else {
                 tv.scaleX = 1f
                 tv.scaleY = 1f
-                tv.alpha = 1f
             }
         } else {
-            tv.scaleX = 0.80f
-            tv.scaleY = 0.80f
-            tv.alpha = 0f
+            tv.visibility = View.VISIBLE
+            tv.scaleX = 1f
+            tv.scaleY = 1f
+            tv.alpha = 1f
             previewPopup?.width = w
             previewPopup?.height = h
             previewPopup?.showAtLocation(this, Gravity.NO_GRAVITY, x, y)
-            tv.animate()
-                .scaleX(1f)
-                .scaleY(1f)
-                .alpha(1f)
-                .setDuration(85L)
-                .setInterpolator(DecelerateInterpolator())
-                .start()
         }
         lastPreviewLabel = label
         lastPreviewAccent = isAccent
@@ -1381,25 +1737,22 @@ class FlickKeyboardView @JvmOverloads constructor(
     private fun dismissPreview() {
         val popup = previewPopup ?: return
         val tv = previewTextView ?: return
-        if (!popup.isShowing || previewDismissPending) return
-        previewDismissPending = true
         tv.animate().cancel()
-        tv.animate()
-            .alpha(0f)
-            .scaleX(0.88f)
-            .scaleY(0.88f)
-            .setDuration(70L)
-            .setInterpolator(DecelerateInterpolator())
-            .withEndAction {
-                if (previewDismissPending) {
-                    previewDismissPending = false
-                    popup.dismiss()
-                }
-            }
-            .start()
+        if (popup.isShowing) {
+            tv.visibility = View.INVISIBLE
+            repeatHandler.removeCallbacks(idleDismissPreviewRunnable)
+            repeatHandler.postDelayed(idleDismissPreviewRunnable, 450L)
+        }
+    }
+
+    private fun forceDismissPreview() {
+        repeatHandler.removeCallbacks(idleDismissPreviewRunnable)
+        previewTextView?.animate()?.cancel()
+        previewPopup?.dismiss()
     }
 
     private fun showThemePickerPopup(kr: KeyRect) {
+        forceDismissPreview()
         themePopup?.dismiss()
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -1493,6 +1846,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     private fun showSettingsPopup() {
+        forceDismissPreview()
         settingsPopup?.dismiss()
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val currentClip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
