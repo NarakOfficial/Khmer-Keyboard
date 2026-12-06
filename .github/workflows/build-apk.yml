@@ -41,8 +41,12 @@ jobs:
             echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > app/debug.keystore
           elif [ ! -f app/debug.keystore ]; then
             mkdir -p "$HOME/.android"
-            keytool -genkeypair -v -keystore app/debug.keystore               -storepass android -alias androiddebugkey -keypass android               -keyalg RSA -keysize 2048 -validity 10000               -dname "CN=Android Debug,O=Android,C=US"
+            keytool -genkeypair -v -keystore app/debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
+          keytool -list -keystore app/debug.keystore -storepass android -alias androiddebugkey
 
       - name: Build Debug APK
         run: |
