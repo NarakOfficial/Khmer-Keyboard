@@ -2742,8 +2742,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 })
             } else if (activeTabId == null) {
                 bodyList.addView(TextView(context).apply {
-                    text = "Tap Clipboard, Saved, Sound, or Size above.
-Hold Spacebar & slide left/right to move cursor."
+                    text = "Tap Clipboard, Saved, Sound, or Size above.\nHold Spacebar & slide left/right to move cursor."
                     textSize = 11.5f
                     gravity = Gravity.CENTER
                     setTextColor(subText)
@@ -2795,8 +2794,7 @@ Hold Spacebar & slide left/right to move cursor."
                 "clipboard" -> {
                     if (clipboardHistory.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
-                            text = "No saved clipboard items yet.
-Copy text anywhere, then tap Clipboard to view."
+                            text = "No saved clipboard items yet.\nCopy text anywhere, then tap Clipboard to view."
                             textSize = 12.5f
                             gravity = Gravity.CENTER
                             setPadding((12 * density).toInt(), (28 * density).toInt(), (12 * density).toInt(), (16 * density).toInt())
