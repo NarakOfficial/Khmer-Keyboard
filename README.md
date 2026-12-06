@@ -12,5 +12,5 @@
 - **English Dictionary & Auto-Spell**: Built-in English spell checking and auto-correction on Space/punctuation.
 - **Auto-Return Home Layer**: Closing the keyboard while in Symbols or Emoji automatically returns to the main letter layer on reopen.
 - **Keyboard Sound Selection (`សំឡេង`)**: Choose between **iOS (iPhone)**, **One UI 7+**, **Gboard**, and **System** key sounds with adjustable volume.
-- **In-Place Updates**: GitHub Actions caches `debug.keystore` so subsequent APKs keep the same signing certificate.
+- **In-Place Updates**: Bundles a fixed `app/debug.keystore` so every APK build keeps the exact same signing certificate without relying on cache.
 - **Customizable Settings (`⚙` + `✎`)**: Equal-sized tabs (`Clipboard`, `រក្សាទុក`, `សំឡេង`, `ទំហំ`) & quick toggles with Edit/Reorder mode, plus Height, Key Corner Radius, and Key Text Size sliders.
