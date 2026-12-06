@@ -1,5 +1,6 @@
 package com.khmereasy.keyboard
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
@@ -8,12 +9,17 @@ import android.view.inputmethod.EditorInfo
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONArray
 
 class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardActionListener {
 
     private var keyboardView: FlickKeyboardView? = null
     private val customWords = linkedSetOf<String>()
     private val wordFreq = mutableMapOf<String, Int>()
+    private var clipboardManager: ClipboardManager? = null
+    private val clipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
+        syncSystemClipboard()
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -29,6 +35,46 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
                 }
             }
         }
+        clipboardManager = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.also {
+            try {
+                it.addPrimaryClipChangedListener(clipChangedListener)
+            } catch (_: Throwable) {
+            }
+        }
+        syncSystemClipboard()
+    }
+
+    override fun onDestroy() {
+        try {
+            clipboardManager?.removePrimaryClipChangedListener(clipChangedListener)
+        } catch (_: Throwable) {
+        }
+        super.onDestroy()
+    }
+
+    private fun syncSystemClipboard() {
+        try {
+            val clipText = clipboardManager?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+            if (clipText.isNullOrEmpty()) return
+            val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+            val list = mutableListOf<String>()
+            val raw = prefs.getString("clipboard_history_v1", null)
+            if (raw != null) {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val s = arr.optString(i, "")
+                    if (s.isNotBlank() && s != clipText && !list.contains(s)) {
+                        list.add(s)
+                    }
+                }
+            }
+            list.add(0, clipText)
+            val outArr = JSONArray()
+            list.take(25).forEach { outArr.put(it) }
+            prefs.edit().putString("clipboard_history_v1", outArr.toString()).apply()
+            keyboardView?.addClipboardItem(clipText)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onCreateInputView(): View {
@@ -42,6 +88,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val soundProfile = KeyboardSoundProfile.fromId(prefs.getString("keyboard_sound_profile", null))
         val soundVolume = prefs.getFloat("sound_volume", 0.75f)
         val vibrationOn = prefs.getBoolean("enable_vibration", true)
+        val vibrationStrength = prefs.getFloat("vibration_strength", 0.55f)
         val enAutoSpell = prefs.getBoolean("enable_en_auto_spell", true)
         val showNumbers = prefs.getBoolean("show_number_row", true)
         val view = FlickKeyboardView(this)
@@ -54,6 +101,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         view.setSoundProfile(soundProfile)
         view.setSoundVolume(soundVolume)
         view.setVibrationEnabled(vibrationOn)
+        view.setVibrationStrength(vibrationStrength)
         view.setEnglishAutoSpellEnabled(enAutoSpell)
         view.setNumberRowVisible(showNumbers)
         view.listener = this
@@ -140,6 +188,11 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         prefs.edit().putBoolean("enable_vibration", enabled).apply()
     }
 
+    override fun onVibrationStrengthChanged(strength: Float) {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putFloat("vibration_strength", strength).apply()
+    }
+
     override fun onEnglishAutoSpellChanged(enabled: Boolean) {
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         prefs.edit().putBoolean("enable_en_auto_spell", enabled).apply()
@@ -161,6 +214,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         keyboardView?.setSoundProfile(KeyboardSoundProfile.fromId(prefs.getString("keyboard_sound_profile", null)))
         keyboardView?.setSoundVolume(prefs.getFloat("sound_volume", 0.75f))
         keyboardView?.setVibrationEnabled(prefs.getBoolean("enable_vibration", true))
+        keyboardView?.setVibrationStrength(prefs.getFloat("vibration_strength", 0.55f))
         keyboardView?.setEnglishAutoSpellEnabled(prefs.getBoolean("enable_en_auto_spell", true))
         keyboardView?.setNumberRowVisible(prefs.getBoolean("show_number_row", true))
         if (!restarting) {
@@ -168,6 +222,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }
         keyboardView?.let { ViewCompat.requestApplyInsets(it) }
         updateNavigationBarAppearance(savedTheme)
+        syncSystemClipboard()
         keyboardView?.updateSuggestions(emptyList())
     }
 
@@ -260,6 +315,21 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
             }
         }
         sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+    }
+
+    override fun onMoveCursor(delta: Int) {
+        if (delta == 0) return
+        val ic = currentInputConnection ?: return
+        if (delta < 0) {
+            val before = ic.getTextBeforeCursor(1, 0)
+            if (before.isNullOrEmpty()) return
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+        } else {
+            val after = ic.getTextAfterCursor(1, 0)
+            if (after.isNullOrEmpty()) return
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
+        }
+        refreshSuggestions()
     }
 
     override fun onApplySuggestion(word: String) {

@@ -13,8 +13,8 @@ android {
         applicationId = "com.khmereasy.keyboard"
         minSdk = 29
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.2.2"
+        versionCode = 9
+        versionName = "1.2.4"
     }
 
     buildTypes {

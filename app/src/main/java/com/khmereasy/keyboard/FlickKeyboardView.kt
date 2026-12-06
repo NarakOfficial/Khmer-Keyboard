@@ -12,8 +12,12 @@ import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.AttributeSet
@@ -32,6 +36,7 @@ import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.PI
@@ -48,6 +53,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun onCommitText(text: String)
         fun onBackspace()
         fun onEnter()
+        fun onMoveCursor(delta: Int)
         fun onApplySuggestion(word: String)
         fun onSaveLastWord()
         fun onThemeChanged(theme: KeyboardTheme)
@@ -61,6 +67,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun onSoundProfileChanged(profile: KeyboardSoundProfile)
         fun onSoundVolumeChanged(volume: Float)
         fun onVibrationEnabledChanged(enabled: Boolean)
+        fun onVibrationStrengthChanged(strength: Float)
         fun onEnglishAutoSpellChanged(enabled: Boolean)
         fun onNumberRowVisibleChanged(visible: Boolean)
     }
@@ -76,11 +83,24 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var showNumberRow: Boolean = true
     private var zeroSpaceEnabled: Boolean = false
     private var soundEnabled: Boolean = true
-    private var soundProfile: KeyboardSoundProfile = KeyboardSoundProfile.IOS
+    private var soundProfile: KeyboardSoundProfile = KeyboardSoundProfile.ONEUI8
     private var soundVolume: Float = 0.75f
     private var vibrationEnabled: Boolean = true
+    private var vibrationStrength: Float = 0.55f
     private var englishAutoSpell: Boolean = true
 
+    private val cachedVibrator: Vibrator? by lazy {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
     private val audioManager by lazy {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
@@ -155,6 +175,12 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val pointerStates = linkedMapOf<Int, PointerState>()
     private var primaryPointerId: Int = -1
     private var longPressTargetPointerId: Int = -1
+    private var spaceLongPressTargetId: Int = -1
+    private var spaceCursorMode = false
+    private var spaceCursorPointerId: Int = -1
+    private var spaceCursorLastX = 0f
+    private var spaceCursorAccDx = 0f
+    private val spaceCursorStepPx = 11f * density
     private var lastSpaceTapMs = 0L
     private var twoFingerTrackActive = false
     private var twoFingerGestureLocked = false
@@ -171,7 +197,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val oneUiEaseInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
     private var numberRowProgress: Float = if (showNumberRow) 1f else 0f
     private var numberRowAnimator: ValueAnimator? = null
-    private val numberRowKeyIds = mutableSetOf<String>()
+    private var numberRowKeyIds = mutableSetOf<String>()
     private var cachedRingerMode: Int = AudioManager.RINGER_MODE_NORMAL
     private var lastRingerCheckMs: Long = 0L
     private var cachedSysSoundOn: Boolean = true
@@ -191,8 +217,25 @@ class FlickKeyboardView @JvmOverloads constructor(
         val current = pointerStates[longPressTargetPointerId]
         if (current != null && !current.cancelled && !current.committed && current.keyRect.key.role == KeyRole.SYMBOLS_TOGGLE) {
             current.longPressHandled = true
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            performKeyVibration(kind = 2)
             showThemePickerPopup(current.keyRect)
+            invalidate()
+        }
+    }
+    private val longPressSpaceCursorRunnable = Runnable {
+        val current = pointerStates[spaceLongPressTargetId]
+        if (current != null &&
+            !current.cancelled &&
+            !current.committed &&
+            current.keyRect.key.role == KeyRole.SPACE_CENTER
+        ) {
+            current.longPressHandled = true
+            spaceCursorMode = true
+            spaceCursorPointerId = current.pointerId
+            spaceCursorLastX = current.lastX
+            spaceCursorAccDx = 0f
+            lastSpaceTapMs = 0L
+            performKeyVibration(kind = 2)
             invalidate()
         }
     }
@@ -417,14 +460,54 @@ class FlickKeyboardView @JvmOverloads constructor(
         isHapticFeedbackEnabled = enabled
     }
 
+    fun setVibrationStrength(strength: Float) {
+        vibrationStrength = strength.coerceIn(0.15f, 1.0f)
+    }
+
+    private fun performKeyVibration(kind: Int = 0, forcePreview: Boolean = false) {
+        if (!forcePreview && !vibrationEnabled) return
+        val strength = vibrationStrength.coerceIn(0.15f, 1.0f)
+        val vib = cachedVibrator
+        if (vib != null && vib.hasVibrator()) {
+            try {
+                val durMs = when (kind) {
+                    2 -> (10L + (strength * 26f).toLong()).coerceIn(10L, 40L)
+                    1 -> (4L + (strength * 12f).toLong()).coerceIn(4L, 18L)
+                    else -> (5L + (strength * 20f).toLong()).coerceIn(5L, 28L)
+                }
+                if (vib.hasAmplitudeControl()) {
+                    val amp = when (kind) {
+                        2 -> (55 + (strength * 200f).toInt()).coerceIn(30, 255)
+                        1 -> (30 + (strength * 180f).toInt()).coerceIn(25, 225)
+                        else -> (35 + (strength * 220f).toInt()).coerceIn(30, 255)
+                    }
+                    vib.vibrate(VibrationEffect.createOneShot(durMs, amp))
+                } else {
+                    vib.vibrate(VibrationEffect.createOneShot(durMs, VibrationEffect.DEFAULT_AMPLITUDE))
+                }
+                return
+            } catch (_: Throwable) {
+            }
+        }
+        val fb = when (kind) {
+            2 -> HapticFeedbackConstants.LONG_PRESS
+            1 -> HapticFeedbackConstants.CLOCK_TICK
+            else -> HapticFeedbackConstants.KEYBOARD_TAP
+        }
+        performHapticFeedback(fb)
+    }
+
     private fun writeProfileWav(profile: KeyboardSoundProfile, roleKey: String): String? {
         return try {
-            val file = File(context.cacheDir, "kb_snd_v3_${profile.id}_$roleKey.wav")
+            val file = File(context.cacheDir, "kb_snd_v4_${profile.id}_$roleKey.wav")
             if (file.exists() && file.length() > 64L) return file.absolutePath
             val sampleRate = 44100
             val durMs = when (profile) {
-                KeyboardSoundProfile.ONEUI7 -> 14
-                KeyboardSoundProfile.IOS -> 11
+                KeyboardSoundProfile.ONEUI8 -> 15
+                KeyboardSoundProfile.IOS18 -> 11
+                KeyboardSoundProfile.MECHANICAL -> 18
+                KeyboardSoundProfile.TYPEWRITER -> 16
+                KeyboardSoundProfile.WATERDROP -> 18
                 else -> 9
             }
             val numSamples = (sampleRate * durMs) / 1000
@@ -463,44 +546,78 @@ class FlickKeyboardView @JvmOverloads constructor(
             var seed = 0x13579BDFL
             var lp = 0.0
             val isMod = roleKey != "std"
+            val isSpace = roleKey == "space"
             val isDel = roleKey == "del"
 
             for (i in 0 until numSamples) {
                 val t = i.toDouble() / sampleRate.toDouble()
                 val rawSample = when (profile) {
-                    KeyboardSoundProfile.IOS -> {
-                        val f0 = if (isDel) 860.0 else if (isMod) 980.0 else 1480.0
-                        val f1 = if (isDel) 245.0 else if (isMod) 280.0 else 420.0
-                        val freq = f1 + (f0 - f1) * exp(-t * 320.0)
+                    KeyboardSoundProfile.ONEUI8 -> {
+                        val f0 = if (isDel) 390.0 else if (isMod) 350.0 else 450.0
+                        val f1 = if (isDel) 150.0 else if (isMod) 135.0 else 178.0
+                        val freq = f1 + (f0 - f1) * exp(-t * 240.0)
                         phase += 2.0 * PI * freq / sampleRate.toDouble()
-                        val edgeF = if (isMod) 1850.0 else 2600.0
-                        edgePhase += 2.0 * PI * edgeF / sampleRate.toDouble()
-                        val attack = 1.0 - exp(-t * 4200.0)
-                        val body = sin(phase) * exp(-t * 350.0)
-                        val edge = 0.28 * sin(edgePhase) * exp(-t * 950.0)
-                        (body + edge) * attack * 15000.0
+                        edgePhase += 2.0 * PI * (freq * 1.6) / sampleRate.toDouble()
+                        val attack = 1.0 - exp(-t * 2000.0)
+                        val body = sin(phase) + 0.14 * sin(edgePhase) * exp(-t * 500.0)
+                        body * attack * exp(-t * 235.0) * 16200.0
                     }
-                    KeyboardSoundProfile.ONEUI7 -> {
-                        val f0 = if (isMod) 460.0 else 620.0
-                        val f1 = if (isMod) 185.0 else 245.0
-                        val freq = f1 + (f0 - f1) * exp(-t * 230.0)
+                    KeyboardSoundProfile.IOS18 -> {
+                        val f0 = if (isDel) 820.0 else if (isSpace) 920.0 else if (isMod) 960.0 else 1380.0
+                        val f1 = if (isDel) 230.0 else if (isMod) 260.0 else 390.0
+                        val freq = f1 + (f0 - f1) * exp(-t * 340.0)
                         phase += 2.0 * PI * freq / sampleRate.toDouble()
-                        edgePhase += 2.0 * PI * (freq * 1.55) / sampleRate.toDouble()
-                        val attack = 1.0 - exp(-t * 1800.0)
-                        val body = sin(phase) + 0.16 * sin(edgePhase) * exp(-t * 450.0)
-                        body * attack * exp(-t * 250.0) * 14500.0
+                        val edgeF = if (isMod) 1950.0 else 2750.0
+                        edgePhase += 2.0 * PI * edgeF / sampleRate.toDouble()
+                        val attack = 1.0 - exp(-t * 4500.0)
+                        val body = sin(phase) * exp(-t * 360.0)
+                        val edge = 0.30 * sin(edgePhase) * exp(-t * 980.0)
+                        (body + edge) * attack * 15500.0
+                    }
+                    KeyboardSoundProfile.MECHANICAL -> {
+                        val f0 = if (isSpace) 210.0 else if (isMod) 245.0 else 310.0
+                        val f1 = if (isSpace) 95.0 else 125.0
+                        val freq = f1 + (f0 - f1) * exp(-t * 210.0)
+                        phase += 2.0 * PI * freq / sampleRate.toDouble()
+                        val clickF = if (isSpace) 1350.0 else 2100.0
+                        edgePhase += 2.0 * PI * clickF / sampleRate.toDouble()
+                        val attack = 1.0 - exp(-t * 3200.0)
+                        val housing = sin(phase) * exp(-t * 195.0)
+                        val stemClick = 0.32 * sin(edgePhase) * exp(-t * 920.0)
+                        (housing + stemClick) * attack * 16500.0
+                    }
+                    KeyboardSoundProfile.TYPEWRITER -> {
+                        val f0 = if (isSpace) 720.0 else 1850.0
+                        val f1 = 420.0
+                        val freq = f1 + (f0 - f1) * exp(-t * 380.0)
+                        phase += 2.0 * PI * freq / sampleRate.toDouble()
+                        seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                        val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
+                        lp += 0.48 * (noise - lp)
+                        val attack = 1.0 - exp(-t * 5000.0)
+                        val metal = (0.42 * sin(phase) + 0.58 * lp) * attack * exp(-t * 360.0)
+                        metal * 16000.0
+                    }
+                    KeyboardSoundProfile.WATERDROP -> {
+                        val f0 = if (isDel) 420.0 else if (isMod) 470.0 else 560.0
+                        val f1 = if (isDel) 760.0 else if (isMod) 860.0 else 1120.0
+                        val prog = (t * 1000.0 / durMs.toDouble()).coerceIn(0.0, 1.0)
+                        val freq = f0 + (f1 - f0) * prog
+                        phase += 2.0 * PI * freq / sampleRate.toDouble()
+                        val attack = 1.0 - exp(-t * 1700.0)
+                        sin(phase) * attack * exp(-t * 210.0) * 14500.0
                     }
                     else -> {
-                        val f0 = if (isMod) 740.0 else 1140.0
-                        val f1 = if (isMod) 205.0 else 275.0
+                        val f0 = if (isSpace) 680.0 else if (isMod) 760.0 else 1120.0
+                        val f1 = if (isMod) 195.0 else 270.0
                         val freq = f1 + (f0 - f1) * exp(-t * 420.0)
                         phase += 2.0 * PI * freq / sampleRate.toDouble()
                         seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
                         val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
                         lp += 0.30 * (noise - lp)
                         val attack = 1.0 - exp(-t * 3800.0)
-                        val tick = (0.78 * sin(phase) + 0.22 * lp) * attack * exp(-t * 480.0)
-                        tick * 13500.0
+                        val tick = (0.76 * sin(phase) + 0.24 * lp) * attack * exp(-t * 480.0)
+                        tick * 13800.0
                     }
                 }
                 val sample = rawSample.toInt().coerceIn(-32767, 32767)
@@ -533,6 +650,9 @@ class FlickKeyboardView @JvmOverloads constructor(
             try {
                 File(context.cacheDir, "samsung_key_$n.wav").delete()
                 File(context.cacheDir, "std_tap_v2_$n.wav").delete()
+                listOf("ios", "oneui7", "gboard").forEach { oldId ->
+                    File(context.cacheDir, "kb_snd_v3_${oldId}_$n.wav").delete()
+                }
             } catch (_: Throwable) {
             }
         }
@@ -584,7 +704,14 @@ class FlickKeyboardView @JvmOverloads constructor(
             )
         )
 
-        listOf(KeyboardSoundProfile.IOS, KeyboardSoundProfile.ONEUI7, KeyboardSoundProfile.GBOARD).forEach { prof ->
+        listOf(
+            KeyboardSoundProfile.ONEUI8,
+            KeyboardSoundProfile.IOS18,
+            KeyboardSoundProfile.GBOARD,
+            KeyboardSoundProfile.MECHANICAL,
+            KeyboardSoundProfile.TYPEWRITER,
+            KeyboardSoundProfile.WATERDROP
+        ).forEach { prof ->
             listOf("std", "space", "del", "enter").forEach { rk ->
                 writeProfileWav(prof, rk)?.let { path ->
                     val id = pool.load(path, 1)
@@ -604,7 +731,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun triggerKeyFeedback(role: KeyRole? = null, forcePreview: Boolean = false) {
         if (!forcePreview && vibrationEnabled) {
-            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            performKeyVibration(kind = 0)
         }
         if (forcePreview || soundEnabled) {
             val nowMs = System.currentTimeMillis()
@@ -642,19 +769,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                     audioManager?.playSoundEffect(fx, vol)
                     return
                 }
-                val sysId = when (role) {
-                    KeyRole.BACKSPACE -> pickReadySoundId(sndDelSysId, sndStdSysId)
-                    KeyRole.ENTER -> pickReadySoundId(sndEnterSysId, sndStdSysId)
-                    KeyRole.SPACE_CENTER -> pickReadySoundId(sndSpaceSysId, sndStdSysId)
-                    else -> pickReadySoundId(sndStdSysId)
-                }
-                if (sysId > 0) {
-                    soundPool?.play(sysId, vol, vol, 1, 0, 1.0f)
-                    return
-                }
-            }
-
-            if (soundProfile == KeyboardSoundProfile.GBOARD) {
                 val sysId = when (role) {
                     KeyRole.BACKSPACE -> pickReadySoundId(sndDelSysId, sndStdSysId)
                     KeyRole.ENTER -> pickReadySoundId(sndEnterSysId, sndStdSysId)
@@ -1075,6 +1189,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
             val fillPaint = when {
                 isBlueKey -> enterKeyPaint
+                kr.key.role == KeyRole.SPACE_CENTER && spaceCursorMode -> enterKeyPaint
                 isFlickEngaged -> keyFlickPaint
                 isPressed || isReleasing || isActiveEmojiCat -> keyPressedPaint
                 kr.key.role == KeyRole.CHARACTER || kr.key.role == KeyRole.EMOJI_ITEM ||
@@ -1114,9 +1229,14 @@ class FlickKeyboardView @JvmOverloads constructor(
                     canvas.drawText(kr.key.bottom, kr.rect.centerX(), botY, bottomCharPaint)
                 }
             } else if (kr.key.role == KeyRole.SPACE_CENTER) {
-                val spaceLabel = if (isEnglishEffective()) "Space" else "ដកឃ្លា"
-                val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
-                canvas.drawText(spaceLabel, kr.rect.centerX(), y, topCharPaint)
+                if (spaceCursorMode) {
+                    val y = kr.rect.centerY() - (enterTextPaint.descent() + enterTextPaint.ascent()) / 2f
+                    canvas.drawText("◀   Cursor   ▶", kr.rect.centerX(), y, enterTextPaint)
+                } else {
+                    val spaceLabel = if (isEnglishEffective()) "Space" else "ដកឃ្លា"
+                    val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
+                    canvas.drawText(spaceLabel, kr.rect.centerX(), y, topCharPaint)
+                }
             } else {
                 val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
                 canvas.drawText(kr.key.top, kr.rect.centerX(), y, topCharPaint)
@@ -1148,6 +1268,10 @@ class FlickKeyboardView @JvmOverloads constructor(
         pointerStates.clear()
         primaryPointerId = -1
         longPressTargetPointerId = -1
+        spaceLongPressTargetId = -1
+        spaceCursorMode = false
+        spaceCursorPointerId = -1
+        spaceCursorAccDx = 0f
         twoFingerTrackActive = false
     }
 
@@ -1173,7 +1297,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             else -> numberRowProgress >= 0.5f
         }
         if (vibrationEnabled) {
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            performKeyVibration(kind = 1)
         }
         showNumberRow = targetVisible
         listener?.onNumberRowVisibleChanged(targetVisible)
@@ -1249,7 +1373,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             return DragState.TAP
         }
 
-        if (key.role == KeyRole.SPACE_LEFT_PUNCT || key.role == KeyRole.SPACE_RIGHT_PUNCT) {
+        if ((key.role == KeyRole.SPACE_LEFT_PUNCT || key.role == KeyRole.SPACE_RIGHT_PUNCT) && key.bottom != null) {
             if (ps.dragState == DragState.FLICK_UP && dy < -flickReleaseThresholdPx) {
                 return DragState.FLICK_UP
             }
@@ -1442,6 +1566,11 @@ class FlickKeyboardView @JvmOverloads constructor(
             longPressTargetPointerId = pid
             repeatHandler.removeCallbacks(longPressThemeRunnable)
             repeatHandler.postDelayed(longPressThemeRunnable, 420L)
+        } else if (hit.key.role == KeyRole.SPACE_CENTER) {
+            spaceLongPressTargetId = pid
+            repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
+            repeatHandler.postDelayed(longPressSpaceCursorRunnable, 290L)
+            dismissPreview()
         } else if (hit.key.role == KeyRole.CHARACTER) {
             showPreview(hit, hit.key.top, isAccent = false)
         } else {
@@ -1674,10 +1803,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 twoFingerLockAvgY = (event.getY(idx0) + event.getY(idx1)) / 2f
                                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                                 repeatHandler.removeCallbacks(longPressThemeRunnable)
+                                repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
                                 clearAllPointers()
                                 forceDismissPreview()
                                 if (vibrationEnabled) {
-                                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    performKeyVibration(kind = 1)
                                 }
                                 invalidate()
                                 return true
@@ -1696,6 +1826,27 @@ class FlickKeyboardView @JvmOverloads constructor(
                     ps.lastY = y
                     ps.velocityTracker?.addMovement(event)
 
+                    if (spaceCursorMode && pid == spaceCursorPointerId) {
+                        val stepDx = x - spaceCursorLastX
+                        spaceCursorLastX = x
+                        spaceCursorAccDx += stepDx
+                        while (spaceCursorAccDx >= spaceCursorStepPx) {
+                            spaceCursorAccDx -= spaceCursorStepPx
+                            listener?.onMoveCursor(1)
+                            if (vibrationEnabled) {
+                                performKeyVibration(kind = 1)
+                            }
+                        }
+                        while (spaceCursorAccDx <= -spaceCursorStepPx) {
+                            spaceCursorAccDx += spaceCursorStepPx
+                            listener?.onMoveCursor(-1)
+                            if (vibrationEnabled) {
+                                performKeyVibration(kind = 1)
+                            }
+                        }
+                        continue
+                    }
+
                     val dx = x - ps.downX
                     val dy = y - ps.downY
                     ps.flickDx = dx
@@ -1704,12 +1855,15 @@ class FlickKeyboardView @JvmOverloads constructor(
                     if (pid == longPressTargetPointerId && (abs(dx) > 18f * density || abs(dy) > 18f * density)) {
                         repeatHandler.removeCallbacks(longPressThemeRunnable)
                     }
+                    if (pid == spaceLongPressTargetId && (abs(dx) > 14f * density || abs(dy) > 14f * density)) {
+                        repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
+                    }
 
                     ps.flickProgress = when {
                         ps.keyRect.key.role == KeyRole.CHARACTER && ps.keyRect.key.bottom != null && dy > 0f ->
                             ((dy - 3f * density) / (flickThresholdPx - 3f * density)).coerceIn(0f, 1f)
-                        (ps.keyRect.key.role == KeyRole.SPACE_LEFT_PUNCT ||
-                            ps.keyRect.key.role == KeyRole.SPACE_RIGHT_PUNCT ||
+                        ((ps.keyRect.key.role == KeyRole.SPACE_LEFT_PUNCT ||
+                            ps.keyRect.key.role == KeyRole.SPACE_RIGHT_PUNCT) && ps.keyRect.key.bottom != null ||
                             ps.keyRect.key.role == KeyRole.SPACE_CENTER) && dy < 0f ->
                             ((-dy - 3f * density) / (flickThresholdPx - 3f * density)).coerceIn(0f, 1f)
                         else -> 0f
@@ -1727,7 +1881,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     if (newState != ps.dragState) {
                         ps.dragState = newState
                         if (vibrationEnabled && (newState == DragState.FLICK_DOWN || newState == DragState.FLICK_UP || newState == DragState.SWIPE_LANG)) {
-                            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            performKeyVibration(kind = 1)
                         }
                     }
 
@@ -1762,6 +1916,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             twoFingerDirection = if (fastUp) -1 else 1
                             repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                             repeatHandler.removeCallbacks(longPressThemeRunnable)
+                            repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
                             clearAllPointers()
                             forceDismissPreview()
                             finishTwoFingerRowToggle()
@@ -1778,6 +1933,15 @@ class FlickKeyboardView @JvmOverloads constructor(
                 if (pid == longPressTargetPointerId) {
                     repeatHandler.removeCallbacks(longPressThemeRunnable)
                     longPressTargetPointerId = -1
+                }
+                if (pid == spaceLongPressTargetId) {
+                    repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
+                    spaceLongPressTargetId = -1
+                }
+                if (pid == spaceCursorPointerId) {
+                    spaceCursorMode = false
+                    spaceCursorPointerId = -1
+                    spaceCursorAccDx = 0f
                 }
                 val ps = pointerStates.remove(pid)
                 if (ps != null) {
@@ -1812,7 +1976,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                 suppressTouchUntilAllUp = false
                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                 repeatHandler.removeCallbacks(longPressThemeRunnable)
+                repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
                 longPressTargetPointerId = -1
+                spaceLongPressTargetId = -1
 
                 val idx = event.actionIndex
                 val pid = event.getPointerId(idx)
@@ -1840,6 +2006,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 suppressTouchUntilAllUp = false
                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                 repeatHandler.removeCallbacks(longPressThemeRunnable)
+                repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
                 forceDismissPreview()
                 pointerStates.values.firstOrNull()?.let { startReleaseAnim(it.keyRect) }
                 clearAllPointers()
@@ -2079,13 +2246,53 @@ class FlickKeyboardView @JvmOverloads constructor(
         themePopup = popup
     }
 
+    private fun loadClipboardHistory() {
+        val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val raw = prefs.getString("clipboard_history_v1", null) ?: return
+        try {
+            val arr = JSONArray(raw)
+            val loaded = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i, "")
+                if (s.isNotBlank() && !loaded.contains(s)) {
+                    loaded.add(s)
+                }
+            }
+            clipboardHistory.clear()
+            clipboardHistory.addAll(loaded.take(25))
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun saveClipboardHistory() {
+        val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val arr = JSONArray()
+        clipboardHistory.take(25).forEach { arr.put(it) }
+        prefs.edit().putString("clipboard_history_v1", arr.toString()).apply()
+    }
+
+    fun addClipboardItem(raw: String) {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return
+        if (clipboardHistory.isEmpty()) {
+            loadClipboardHistory()
+        }
+        clipboardHistory.remove(clean)
+        clipboardHistory.add(0, clean)
+        while (clipboardHistory.size > 25) {
+            clipboardHistory.removeAt(clipboardHistory.lastIndex)
+        }
+        saveClipboardHistory()
+    }
+
     private fun showSettingsPopup() {
         forceDismissPreview()
         settingsPopup?.dismiss()
+        loadClipboardHistory()
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val currentClip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-        if (!currentClip.isNullOrEmpty() && !clipboardHistory.contains(currentClip)) {
-            clipboardHistory.add(0, currentClip)
+        if (!currentClip.isNullOrEmpty()) {
+            addClipboardItem(currentClip)
         }
 
         val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
@@ -2179,7 +2386,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             elevation = 14f * density
         }
 
-        var activeTabId = tabOrder.first()
+        var activeTabId: String? = null
         var isEditMode = false
 
         val topBar = LinearLayout(context).apply {
@@ -2275,7 +2482,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         fun renderQuickToggles() {
             quickToggleContainer.removeAllViews()
-            if (isEditMode) {
+            if (isEditMode || activeTabId != null) {
                 quickToggleContainer.visibility = View.GONE
                 return
             }
@@ -2316,6 +2523,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             valueLabel: String,
             maxProgress: Int,
             currentProgress: Int,
+            onStopTracking: (() -> Unit)? = null,
             onValueChange: (Int, TextView) -> Unit
         ) {
             val header = LinearLayout(context).apply {
@@ -2346,7 +2554,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                         if (fromUser) onValueChange(p, valTv)
                     }
                     override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        onStopTracking?.invoke()
+                    }
                 })
             })
         }
@@ -2393,7 +2603,14 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
                     setOnClickListener {
                         isEditMode = false
-                        activeTabId = tabId
+                        activeTabId = if (activeTabId == tabId) null else tabId
+                        if (activeTabId == "clipboard") {
+                            val latestClip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                                ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+                            if (!latestClip.isNullOrEmpty()) {
+                                addClipboardItem(latestClip)
+                            }
+                        }
                         renderAll()
                     }
                 })
@@ -2523,14 +2740,66 @@ class FlickKeyboardView @JvmOverloads constructor(
                         renderAll()
                     }
                 })
+            } else if (activeTabId == null) {
+                bodyList.addView(TextView(context).apply {
+                    text = "Tap Clipboard, Saved, Sound, or Size above.
+Hold Spacebar & slide left/right to move cursor."
+                    textSize = 11.5f
+                    gravity = Gravity.CENTER
+                    setTextColor(subText)
+                    setPadding((10 * density).toInt(), (18 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+                })
             } else {
+                val tabHeader = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding((4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
+                }
+                tabHeader.addView(TextView(context).apply {
+                    text = "← Back"
+                    textSize = 11.5f
+                    setTextColor(Color.parseColor("#1A73E8"))
+                    setPadding((6 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                    setOnClickListener {
+                        activeTabId = null
+                        renderAll()
+                    }
+                })
+                tabHeader.addView(TextView(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    text = when (activeTabId) {
+                        "clipboard" -> "Saved Clipboard (${clipboardHistory.size})"
+                        "saved" -> "Saved Words (${listener?.getSavedWords()?.size ?: 0})"
+                        "sound" -> "Key Sound"
+                        else -> "Keyboard Size"
+                    }
+                    textSize = 12f
+                    setTextColor(subText)
+                })
+                if (activeTabId == "clipboard" && clipboardHistory.isNotEmpty()) {
+                    tabHeader.addView(TextView(context).apply {
+                        text = "Clear All"
+                        textSize = 11.5f
+                        setTextColor(Color.parseColor("#DC2626"))
+                        setPadding((6 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
+                        setOnClickListener {
+                            clipboardHistory.clear()
+                            saveClipboardHistory()
+                            renderAll()
+                        }
+                    })
+                }
+                bodyList.addView(tabHeader)
+
                 when (activeTabId) {
                 "clipboard" -> {
                     if (clipboardHistory.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
-                            text = "Clipboard is empty"
-                            textSize = 13f
-                            setPadding((8 * density).toInt(), (16 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            text = "No saved clipboard items yet.
+Copy text anywhere, then tap Clipboard to view."
+                            textSize = 12.5f
+                            gravity = Gravity.CENTER
+                            setPadding((12 * density).toInt(), (28 * density).toInt(), (12 * density).toInt(), (16 * density).toInt())
                             setTextColor(subText)
                         })
                     } else {
@@ -2538,13 +2807,21 @@ class FlickKeyboardView @JvmOverloads constructor(
                             val row = LinearLayout(context).apply {
                                 orientation = LinearLayout.HORIZONTAL
                                 gravity = Gravity.CENTER_VERTICAL
-                                setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                                setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.MATCH_PARENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT
+                                ).apply { bottomMargin = (5 * density).toInt() }
+                                background = GradientDrawable().apply {
+                                    setColor(cardFill)
+                                    cornerRadius = 9f * density
+                                }
                             }
                             row.addView(TextView(context).apply {
                                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                                 text = clip
-                                textSize = 13.5f
-                                maxLines = 1
+                                textSize = 13f
+                                maxLines = 2
                                 ellipsize = TextUtils.TruncateAt.END
                                 setTextColor(textMain)
                                 setOnClickListener {
@@ -2554,11 +2831,12 @@ class FlickKeyboardView @JvmOverloads constructor(
                             })
                             row.addView(TextView(context).apply {
                                 text = "Delete"
-                                textSize = 12f
+                                textSize = 11.5f
                                 setTextColor(Color.parseColor("#DC2626"))
-                                setPadding((8 * density).toInt(), 0, 0, 0)
+                                setPadding((10 * density).toInt(), (4 * density).toInt(), (2 * density).toInt(), (4 * density).toInt())
                                 setOnClickListener {
                                     clipboardHistory.remove(clip)
+                                    saveClipboardHistory()
                                     renderAll()
                                 }
                             })
@@ -2692,12 +2970,30 @@ class FlickKeyboardView @JvmOverloads constructor(
                         "Key Volume",
                         "${(soundVolume * 100).toInt()}%",
                         80,
-                        ((soundVolume - 0.2f) * 100f).toInt()
+                        ((soundVolume - 0.2f) * 100f).toInt(),
+                        onStopTracking = { triggerKeyFeedback(KeyRole.CHARACTER, forcePreview = true) }
                     ) { p, labelTv ->
                         val nextVol = (0.2f + p / 100f).coerceIn(0.2f, 1.0f)
                         labelTv.text = "${(nextVol * 100).toInt()}%"
                         setSoundVolume(nextVol)
                         listener?.onSoundVolumeChanged(nextVol)
+                    }
+
+                    addSliderControl(
+                        "Vibration Strength",
+                        "${(vibrationStrength * 100).toInt()}%",
+                        85,
+                        ((vibrationStrength - 0.15f) * 100f).toInt(),
+                        onStopTracking = { performKeyVibration(kind = 0, forcePreview = true) }
+                    ) { p, labelTv ->
+                        val nextStr = (0.15f + p / 100f).coerceIn(0.15f, 1.0f)
+                        labelTv.text = "${(nextStr * 100).toInt()}%"
+                        if (!vibrationEnabled) {
+                            setVibrationEnabled(true)
+                            listener?.onVibrationEnabledChanged(true)
+                        }
+                        setVibrationStrength(nextStr)
+                        listener?.onVibrationStrengthChanged(nextStr)
                     }
                 }
                 else -> {

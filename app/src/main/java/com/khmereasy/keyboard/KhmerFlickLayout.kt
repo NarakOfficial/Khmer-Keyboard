@@ -17,14 +17,20 @@ enum class KeyboardTheme(val id: String, val labelKm: String, val swatchHex: Str
 }
 
 enum class KeyboardSoundProfile(val id: String, val labelKm: String, val descKm: String) {
-    IOS("ios", "iOS (iPhone)", "Crisp iPhone Tock"),
-    ONEUI7("oneui7", "One UI 7+", "Soft Samsung One UI 7+"),
-    GBOARD("gboard", "Gboard", "Light Google Gboard"),
-    SYSTEM("system", "System", "Device default key sound");
+    ONEUI8("oneui8", "Samsung One UI 8+", "Latest Galaxy warm pebble pop"),
+    IOS18("ios18", "iOS 18+ (iPhone)", "Latest iPhone Taptic click"),
+    GBOARD("gboard", "Gboard (Pixel)", "Clean matte Pixel tap"),
+    MECHANICAL("mechanical", "Mechanical Thock", "Deep PBT creamy switch"),
+    TYPEWRITER("typewriter", "Classic Typewriter", "Crisp vintage metallic strike"),
+    WATERDROP("waterdrop", "Water Drop", "Soft liquid droplet blip"),
+    SYSTEM("system", "System Default", "Device default key sound");
 
     companion object {
-        fun fromId(id: String?): KeyboardSoundProfile =
-            entries.firstOrNull { it.id == id } ?: IOS
+        fun fromId(id: String?): KeyboardSoundProfile = when (id) {
+            "oneui8", "oneui7" -> ONEUI8
+            "ios18", "ios" -> IOS18
+            else -> entries.firstOrNull { it.id == id } ?: ONEUI8
+        }
     }
 }
 
@@ -86,7 +92,7 @@ object KhmerFlickLayout {
     val khmerMainRows: List<List<DualFlickKey>> = listOf(
         listOf(
             DualFlickKey("kr1_1", "ឆ", "ឈ"),
-            DualFlickKey("kr1_2", "ឺ", "ឹ"),
+            DualFlickKey("kr1_2", "ឹ", "ឺ"),
             DualFlickKey("kr1_3", "េ", "ែ"),
             DualFlickKey("kr1_4", "រ", "ឬ"),
             DualFlickKey("kr1_5", "ត", "ទ"),
@@ -215,9 +221,9 @@ object KhmerFlickLayout {
         return listOf(
             DualFlickKey("act_sym", if (mode == KeyboardMode.SYMBOLS) (if (isEn) "ABC" else "កខ") else "...", role = KeyRole.SYMBOLS_TOGGLE, weight = 1.15f),
             DualFlickKey("act_emoji", "", role = KeyRole.EMOJI_TOGGLE, weight = 1.0f),
-            DualFlickKey("sp_left", "?", if (isEn) "!" else "រ៉", role = KeyRole.SPACE_LEFT_PUNCT, weight = 0.9f),
+            DualFlickKey("sp_left", "?", if (isEn) "!" else null, role = KeyRole.SPACE_LEFT_PUNCT, weight = 0.9f),
             DualFlickKey("sp_mid", if (isEn) "Space" else "ដកឃ្លា", "\u200B", role = KeyRole.SPACE_CENTER, weight = 3.65f),
-            DualFlickKey("sp_right", if (isEn) "." else "។", if (isEn) ":" else "រាំ", role = KeyRole.SPACE_RIGHT_PUNCT, weight = 0.9f),
+            DualFlickKey("sp_right", if (isEn) "." else "។", if (isEn) ":" else null, role = KeyRole.SPACE_RIGHT_PUNCT, weight = 0.9f),
             DualFlickKey("act_del", "⌫", role = KeyRole.BACKSPACE, weight = 1.2f),
             DualFlickKey("act_enter", "↵", role = KeyRole.ENTER, weight = 1.2f)
         )
