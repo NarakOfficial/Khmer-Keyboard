@@ -1,0 +1,703 @@
+package com.khmereasy.keyboard
+
+enum class KeyboardMode {
+    KHMER, ENGLISH, SYMBOLS, EMOJI
+}
+
+enum class KeyboardTheme(val id: String, val labelKm: String, val swatchHex: String, val borderHex: String) {
+    ONEUI_WHITE("oneui-blue", "ពណ៌ស", "#FFFFFF", "#CBD5E1"),
+    ONEUI_DARK("oneui-dark", "ពណ៌ខ្មៅ", "#111827", "#475569");
+
+    companion object {
+        fun fromId(id: String?): KeyboardTheme = when (id) {
+            "oneui-dark" -> ONEUI_DARK
+            else -> ONEUI_WHITE
+        }
+    }
+}
+
+enum class KeyboardSoundProfile(val id: String, val labelKm: String, val descKm: String) {
+    ONEUI8("oneui8", "Samsung One UI 8+", "Latest Galaxy warm pebble pop"),
+    IOS18("ios18", "iOS 18+ (iPhone)", "Latest iPhone Taptic click"),
+    GBOARD("gboard", "Gboard (Pixel)", "Clean matte Pixel tap"),
+    MECHANICAL("mechanical", "Mechanical Thock", "Deep PBT creamy switch"),
+    TYPEWRITER("typewriter", "Classic Typewriter", "Crisp vintage metallic strike"),
+    WATERDROP("waterdrop", "Water Drop", "Soft liquid droplet blip"),
+    SYSTEM("system", "System Default", "Device default key sound");
+
+    companion object {
+        fun fromId(id: String?): KeyboardSoundProfile = when (id) {
+            "oneui8", "oneui7" -> ONEUI8
+            "ios18", "ios" -> IOS18
+            else -> entries.firstOrNull { it.id == id } ?: ONEUI8
+        }
+    }
+}
+
+enum class KeyRole {
+    CHARACTER,
+    SYMBOLS_TOGGLE,
+    EMOJI_TOGGLE,
+    SPACE_LEFT_PUNCT,
+    SPACE_CENTER,
+    SPACE_RIGHT_PUNCT,
+    BACKSPACE,
+    ENTER,
+    EMOJI_ITEM,
+    EMOJI_CAT_TAB
+}
+
+data class DualFlickKey(
+    val id: String,
+    val top: String,
+    val bottom: String? = null,
+    val role: KeyRole = KeyRole.CHARACTER,
+    val weight: Float = 1f
+)
+
+data class EmojiCategory(
+    val id: String,
+    val icon: String,
+    val emojis: List<String>
+)
+
+object KhmerFlickLayout {
+
+    val khmerNumberRow: List<DualFlickKey> = listOf(
+        DualFlickKey("n1", "១", "!"),
+        DualFlickKey("n2", "២", "ៗ"),
+        DualFlickKey("n3", "៣", "ឯ"),
+        DualFlickKey("n4", "៤", "៛"),
+        DualFlickKey("n5", "៥", "%"),
+        DualFlickKey("n6", "៦", "៍"),
+        DualFlickKey("n7", "៧", "័"),
+        DualFlickKey("n8", "៨", "៏"),
+        DualFlickKey("n9", "៩", "៌"),
+        DualFlickKey("n0", "០", "៊")
+    )
+
+    val englishNumberRow: List<DualFlickKey> = listOf(
+        DualFlickKey("en1", "1", "!"),
+        DualFlickKey("en2", "2", "@"),
+        DualFlickKey("en3", "3", "#"),
+        DualFlickKey("en4", "4", "$"),
+        DualFlickKey("en5", "5", "%"),
+        DualFlickKey("en6", "6", "&"),
+        DualFlickKey("en7", "7", "*"),
+        DualFlickKey("en8", "8", "("),
+        DualFlickKey("en9", "9", ")"),
+        DualFlickKey("en0", "0", "=")
+    )
+
+    val khmerMainRows: List<List<DualFlickKey>> = listOf(
+        listOf(
+            DualFlickKey("kr1_1", "ឆ", "ឈ"),
+            DualFlickKey("kr1_2", "ឹ", "ឺ"),
+            DualFlickKey("kr1_3", "េ", "ែ"),
+            DualFlickKey("kr1_4", "រ", "ឬ"),
+            DualFlickKey("kr1_5", "ត", "ទ"),
+            DualFlickKey("kr1_6", "យ", "ួ"),
+            DualFlickKey("kr1_7", "ុ", "ូ"),
+            DualFlickKey("kr1_8", "ិ", "ី"),
+            DualFlickKey("kr1_9", "ោ", "ៅ"),
+            DualFlickKey("kr1_10", "ផ", "ភ")
+        ),
+        listOf(
+            DualFlickKey("kr2_1", "ា", "ាំ"),
+            DualFlickKey("kr2_2", "ស", "ៃ"),
+            DualFlickKey("kr2_3", "ដ", "ឌ"),
+            DualFlickKey("kr2_4", "ថ", "ធ"),
+            DualFlickKey("kr2_5", "ង", "អ"),
+            DualFlickKey("kr2_6", "ហ", "ះ"),
+            DualFlickKey("kr2_7", "្", "ញ"),
+            DualFlickKey("kr2_8", "ក", "គ"),
+            DualFlickKey("kr2_9", "ល", "ឡ"),
+            DualFlickKey("kr2_10", "់", "៉")
+        ),
+        listOf(
+            DualFlickKey("kr3_1", "ឋ", "ឍ"),
+            DualFlickKey("kr3_2", "ខ", "ឃ"),
+            DualFlickKey("kr3_3", "ច", "ជ"),
+            DualFlickKey("kr3_4", "វ", "េះ"),
+            DualFlickKey("kr3_5", "ប", "ព"),
+            DualFlickKey("kr3_6", "ន", "ណ"),
+            DualFlickKey("kr3_7", "ម", "ំ"),
+            DualFlickKey("kr3_8", "ុំ", "ុះ"),
+            DualFlickKey("kr3_9", "ៀ", "ឿ"),
+            DualFlickKey("kr3_10", "ើ", "ោះ")
+        )
+    )
+
+    val khmerSymbolRows: List<List<DualFlickKey>> = listOf(
+        listOf(
+            DualFlickKey("ks0_1", "1"), DualFlickKey("ks0_2", "2"),
+            DualFlickKey("ks0_3", "3"), DualFlickKey("ks0_4", "4"),
+            DualFlickKey("ks0_5", "5"), DualFlickKey("ks0_6", "6"),
+            DualFlickKey("ks0_7", "7"), DualFlickKey("ks0_8", "8"),
+            DualFlickKey("ks0_9", "9"), DualFlickKey("ks0_10", "0")
+        ),
+        listOf(
+            DualFlickKey("ks1_1", "៙"), DualFlickKey("ks1_2", "៚"),
+            DualFlickKey("ks1_3", "៕"), DualFlickKey("ks1_4", "-"),
+            DualFlickKey("ks1_5", "="), DualFlickKey("ks1_6", "$"),
+            DualFlickKey("ks1_7", ","), DualFlickKey("ks1_8", "ៈ"),
+            DualFlickKey("ks1_9", "\""), DualFlickKey("ks1_10", "&")
+        ),
+        listOf(
+            DualFlickKey("ks2_1", "ឥ"), DualFlickKey("ks2_2", "ឫ"),
+            DualFlickKey("ks2_3", "ឧ"), DualFlickKey("ks2_4", "ឱ"),
+            DualFlickKey("ks2_5", "ឲ"), DualFlickKey("ks2_6", "#"),
+            DualFlickKey("ks2_7", "ឪ"), DualFlickKey("ks2_8", "ឳ"),
+            DualFlickKey("ks2_9", "ឭ"), DualFlickKey("ks2_10", "ឮ")
+        ),
+        listOf(
+            DualFlickKey("ks3_1", "@"), DualFlickKey("ks3_2", "ឰ"),
+            DualFlickKey("ks3_3", "ឩ"), DualFlickKey("ks3_4", "+"),
+            DualFlickKey("ks3_5", "៎"), DualFlickKey("ks3_6", "("),
+            DualFlickKey("ks3_7", ")"), DualFlickKey("ks3_8", "÷"),
+            DualFlickKey("ks3_9", "ឦ"), DualFlickKey("ks3_10", ".")
+        )
+    )
+
+    val englishSymbolRows: List<List<DualFlickKey>> = listOf(
+        listOf(
+            DualFlickKey("es0_1", "<"), DualFlickKey("es0_2", ">"),
+            DualFlickKey("es0_3", "^"), DualFlickKey("es0_4", "~"),
+            DualFlickKey("es0_5", "%"), DualFlickKey("es0_6", "+"),
+            DualFlickKey("es0_7", "-"), DualFlickKey("es0_8", "*"),
+            DualFlickKey("es0_9", "/"), DualFlickKey("es0_10", "=")
+        ),
+        listOf(
+            DualFlickKey("es1_1", "•"), DualFlickKey("es1_2", "°"),
+            DualFlickKey("es1_3", "÷"), DualFlickKey("es1_4", "π"),
+            DualFlickKey("es1_5", "¶"), DualFlickKey("es1_6", "√"),
+            DualFlickKey("es1_7", "¢"), DualFlickKey("es1_8", "£"),
+            DualFlickKey("es1_9", "¥"), DualFlickKey("es1_10", "€")
+        ),
+        listOf(
+            DualFlickKey("es2_1", "!"), DualFlickKey("es2_2", "$"),
+            DualFlickKey("es2_3", "("), DualFlickKey("es2_4", ")"),
+            DualFlickKey("es2_5", "&"), DualFlickKey("es2_6", "#"),
+            DualFlickKey("es2_7", ":"), DualFlickKey("es2_8", "|"),
+            DualFlickKey("es2_9", "_")
+        ),
+        listOf(
+            DualFlickKey("es3_1", "«"), DualFlickKey("es3_2", "»"),
+            DualFlickKey("es3_3", "{"), DualFlickKey("es3_4", "}"),
+            DualFlickKey("es3_5", "["), DualFlickKey("es3_6", "]"),
+            DualFlickKey("es3_7", ";"), DualFlickKey("es3_8", "'"),
+            DualFlickKey("es3_9", "\"")
+        )
+    )
+
+    val englishMainRows: List<List<DualFlickKey>> = listOf(
+        listOf(
+            DualFlickKey("eq", "q", "Q"), DualFlickKey("ew", "w", "W"),
+            DualFlickKey("ee", "e", "E"), DualFlickKey("er", "r", "R"),
+            DualFlickKey("et", "t", "T"), DualFlickKey("ey", "y", "Y"),
+            DualFlickKey("eu", "u", "U"), DualFlickKey("ei", "i", "I"),
+            DualFlickKey("eo", "o", "O"), DualFlickKey("ep", "p", "P")
+        ),
+        listOf(
+            DualFlickKey("ea", "a", "A"), DualFlickKey("es", "s", "S"),
+            DualFlickKey("ed", "d", "D"), DualFlickKey("ef", "f", "F"),
+            DualFlickKey("eg", "g", "G"), DualFlickKey("eh", "h", "H"),
+            DualFlickKey("ej", "j", "J"), DualFlickKey("ek", "k", "K"),
+            DualFlickKey("el", "l", "L")
+        ),
+        listOf(
+            DualFlickKey("eat", "@"),
+            DualFlickKey("ez", "z", "Z"), DualFlickKey("ex", "x", "X"),
+            DualFlickKey("ec", "c", "C"), DualFlickKey("ev", "v", "V"),
+            DualFlickKey("eb", "b", "B"), DualFlickKey("en", "n", "N"),
+            DualFlickKey("em", "m", "M"),
+            DualFlickKey("ecomma", ",")
+        )
+    )
+
+    fun bottomRow(mode: KeyboardMode, previousLang: KeyboardMode = KeyboardMode.KHMER): List<DualFlickKey> {
+        val isEn = mode == KeyboardMode.ENGLISH ||
+            ((mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) && previousLang == KeyboardMode.ENGLISH)
+        return listOf(
+            DualFlickKey("act_sym", if (mode == KeyboardMode.SYMBOLS) (if (isEn) "ABC" else "កខ") else "...", role = KeyRole.SYMBOLS_TOGGLE, weight = 1.15f),
+            DualFlickKey("act_emoji", "", role = KeyRole.EMOJI_TOGGLE, weight = 1.0f),
+            DualFlickKey("sp_left", "?", if (isEn) "!" else null, role = KeyRole.SPACE_LEFT_PUNCT, weight = 0.9f),
+            DualFlickKey("sp_mid", if (isEn) "Space" else "ដកឃ្លា", "\u200B", role = KeyRole.SPACE_CENTER, weight = 3.65f),
+            DualFlickKey("sp_right", if (isEn) "." else "។", if (isEn) ":" else null, role = KeyRole.SPACE_RIGHT_PUNCT, weight = 0.9f),
+            DualFlickKey("act_del", "⌫", role = KeyRole.BACKSPACE, weight = 1.2f),
+            DualFlickKey("act_enter", "↵", role = KeyRole.ENTER, weight = 1.2f)
+        )
+    }
+
+    val samsungEmojiCategories: List<EmojiCategory> = listOf(
+        EmojiCategory(
+            "smileys", "😊", listOf(
+                "😀", "😃", "😄", "😁", "😆", "🥹", "😅", "😂", "🤣", "🥲",
+                "☺️", "😊", "😇", "🙂", "🙃", "😉", "😌", "😍", "🥰", "😘",
+                "😗", "😙", "😚", "😋", "😛", "😝", "😜", "🤪", "🤨", "🧐",
+                "🤓", "😎", "🥸", "🤩", "🥳", "🙂‍↕️", "🙂‍↔️", "😏", "😒", "😞",
+                "😔", "😟", "😕", "🙁", "☹️", "😣", "😖", "😫", "😩", "🥺",
+                "😢", "😭", "😤", "😠", "😡", "🤬", "🤯", "😳", "🥵", "🥶",
+                "😱", "😨", "😰", "😥", "😓", "🫣", "🤗", "🫡", "🤔", "🫢",
+                "🤭", "🤫", "🤥", "😶", "🫥", "😐", "😑", "😬", "🫠", "🙄",
+                "😯", "😦", "😧", "😮", "😲", "🥱", "😴", "🤤", "😪", "😵",
+                "😵‍💫", "🫨", "🫪", "🤐", "🥴", "🤢", "🤮", "🤧", "😷", "🤒",
+                "🤕", "🤑", "🤠", "😈", "👿", "👋", "🤚", "🖐️", "✋", "👌",
+                "🤌", "🤏", "✌️", "🤞", "🫰", "🤟", "🤘", "🤙", "👈", "👉",
+                "👆", "👇", "☝️", "🫵", "👍", "👎", "✊", "👊", "👏", "🙌",
+                "🫶", "👐", "🤲", "🤝", "🙏", "💪", "🫂", "🫆"
+            )
+        ),
+        EmojiCategory(
+            "animals", "🐶", listOf(
+                "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐻‍❄️", "🐨",
+                "🐯", "🦁", "🐮", "🐷", "🐸", "🐵", "🙈", "🙉", "🙊", "🐔",
+                "🐧", "🐦", "🐦‍⬛", "🐦‍🔥", "🦆", "🦅", "🦉", "🐺", "🐴", "🦄",
+                "🫎", "🫏", "🐝", "🦋", "🐢", "🐍", "🦖", "🐙", "🦑", "🪼",
+                "🐬", "🐳", "🦈", "🐘", "🦒", "🪽", "🪶", "🦚", "🦜", "🦢",
+                "🦩", "🌵", "🌲", "🌳", "🌴", "🪾", "🌱", "🍀", "🍁", "🍄",
+                "🍄‍🟫", "💐", "🌷", "🌹", "🪻", "🪷", "🌺", "🌸", "🌻", "🌞",
+                "🌙", "⭐", "🌟", "✨", "🔥", "🌈", "☀️", "☁️", "🌧️", "❄️", "🌊"
+            )
+        ),
+        EmojiCategory(
+            "food", "🍔", listOf(
+                "🍏", "🍎", "🍐", "🍊", "🍋", "🍋‍🟩", "🍌", "🍉", "🍇", "🍓",
+                "🫐", "🍒", "🍑", "🥭", "🍍", "🥥", "🥝", "🍅", "🥑", "🫛",
+                "🥦", "🌶️", "🌽", "🥕", "🧄", "🧅", "🫚", "🫜", "🥐", "🍞",
+                "🧀", "🥚", "🍳", "🥞", "🥓", "🍗", "🍔", "🍟", "🍕", "🥪",
+                "🌮", "🌯", "🥗", "🍝", "🍜", "🍲", "🍛", "🍣", "🍱", "🥟",
+                "🍤", "🍚", "🎂", "🍰", "🧁", "🍩", "🍪", "🍫", "🍿", "🍯",
+                "🥛", "☕", "🍵", "🧃", "🥤", "🧋", "🍺", "🍻", "🥂", "🍷", "🧊"
+            )
+        ),
+        EmojiCategory(
+            "activities", "⚽", listOf(
+                "⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🎱", "🏓", "🏸", "🥊",
+                "🥋", "🛹", "⛷️", "🏊", "🚴", "🏆", "🥇", "🥈", "🥉", "🏅",
+                "🎭", "🎨", "🎬", "🎤", "🎧", "🎼", "🎹", "🥁", "🪇", "🎷",
+                "🎸", "🎻", "🪈", "🪉", "🎲", "🎯", "🎮", "🧩", "🪩", "🪅",
+                "🎊", "🎉", "🎈", "🎁"
+            )
+        ),
+        EmojiCategory(
+            "travel", "✈️", listOf(
+                "🚗", "🚕", "🚙", "🚌", "🏎️", "🚓", "🚑", "🚒", "🚚", "🚲",
+                "🛵", "🏍️", "🛺", "✈️", "🛫", "🛬", "🚀", "🛸", "🚁", "⛵",
+                "🚤", "🚢", "⚓", "🛟", "🗺️", "🗽", "🗼", "🏰", "🏯", "🎡",
+                "🏖️", "🏝️", "🌋", "🏔️", "🏕️", "🏠", "🏡", "🏢", "🏥", "🏫",
+                "🏛️", "🛕", "🌃", "🏙️", "🌅", "🌇", "🌌", "🌍", "🌎", "🌏"
+            )
+        ),
+        EmojiCategory(
+            "objects", "💡", listOf(
+                "⌚", "📱", "💻", "⌨️", "🖥️", "📷", "📸", "📹", "📞", "📺",
+                "🎙️", "⏰", "📡", "🔋", "🪫", "🔌", "💡", "🔦", "🕯️", "💸",
+                "💵", "🪙", "💰", "💳", "🪪", "💎", "🔧", "🔨", "🛠️", "🪏",
+                "🧲", "🔮", "🧿", "🪬", "🔭", "🔬", "💊", "🩹", "🔑", "🗝️",
+                "🚪", "🛋️", "🛏️", "🧸", "🛍️", "🛒", "🎀", "🪭", "🪮", "✉️",
+                "📦", "📊", "📅", "📋", "📚", "📖", "📌", "✂️", "📝", "✏️",
+                "🔍", "🔐", "🔒", "🔓"
+            )
+        ),
+        EmojiCategory(
+            "symbols", "❤️", listOf(
+                "🩷", "❤️", "🧡", "💛", "💚", "🩵", "💙", "💜", "🖤", "🩶",
+                "🤍", "🤎", "💔", "❤️‍🔥", "❤️‍🩹", "❣️", "💕", "💞", "💓", "💗",
+                "💖", "💘", "💝", "☮️", "☸️", "🪯", "💯", "💢", "❗", "❓",
+                "‼️", "⁉️", "⚠️", "♻️", "✅", "🌐", "🛜", "🫟", "🔔", "💬",
+                "💭", "➕", "➖", "✖️", "➗", "♾️", "✔️", "🔴", "🟠", "🟡",
+                "🟢", "🔵", "🟣", "⚫", "⚪"
+            )
+        ),
+        EmojiCategory(
+            "flags", "🇰🇭", listOf(
+                "🇰🇭", "🇹🇭", "🇻🇳", "🇱🇦", "🇲🇲", "🇸🇬", "🇲🇾", "🇮🇩", "🇵🇭", "🇧🇳",
+                "🇯🇵", "🇰🇷", "🇨🇳", "🇹🇼", "🇭🇰", "🇮🇳", "🇦🇺", "🇺🇸", "🇨🇦", "🇬🇧",
+                "🇫🇷", "🇩🇪", "🇮🇹", "🇪🇸", "🇧🇷", "🇪🇺", "🇺🇳", "🏁", "🚩", "🏳️‍🌈"
+            )
+        )
+    )
+
+    val khmerDictionary: List<String> = listOf(
+        // ក
+        "កំពុង", "ការងារ", "ក៏", "កើត", "កាន់", "កូន", "កម្ពុជា", "ក្តារចុច", "កម្មវិធី", "កន្លែង", "កុំ",
+        // ខ
+        "ខ្ញុំ", "ខែ", "ខ្លាំង", "ខ្លួន", "ខុស", "ខាង", "ខ្មែរ", "ខ្ញុំបាទ", "ខំប្រឹង",
+        // គ
+        "គាត់", "គេ", "គឺ", "គិត", "គ្រួសារ", "គ្នា", "គ្រប់", "គួរ", "គោរព",
+        // ង
+        "ងាយស្រួល", "ងើប", "ងងឹត",
+        // ច
+        "ចង់", "ចាស", "ចូល", "ច្រើន", "ចុច", "ចាំ", "ច្បាស់", "ចាប់ផ្តើម", "ចេញ", "ចិត្ត",
+        // ឆ
+        "ឆាប់", "ឆ្ងាញ់", "ឆ្លើយ", "ឆ្នាំ",
+        // ជ
+        "ជា", "ជាមួយ", "ជួយ", "ជួប", "ជម្រាបសួរ", "ជិត", "ជ្រើសរើស", "ជាង",
+        // ឈ
+        "ឈ្មោះ", "ឈប់", "ឈឺ",
+        // ញ
+        "ញ៉ាំ", "ញញឹម", "ញឹកញាប់",
+        // ដ
+        "ដោយ", "ដែល", "ដឹង", "ដូច", "ដើម្បី", "ដើរ", "ដល់", "ដាក់", "ដោះស្រាយ",
+        // ត
+        "ទៅ", "តើ", "ត្រូវ", "តែ", "តូច", "ត្រឡប់", "ត្រូវហើយ", "តម្លៃ", "តាម",
+        // ថ
+        "ថ្ងៃនេះ", "ថ្ងៃ", "ថ្មី", "ថ្ងៃស្អែក", "ថ្លៃ", "ថែម", "ថត",
+        // ទ
+        "ទូរស័ព្ទ", "ទាំងអស់", "ទីនេះ", "ទៀត", "ទិញ", "ទទួល", "ទឹក", "ទុក", "ទាំង",
+        // ធ
+        "ធ្វើ", "ធ្វើការ", "ធំ", "ធម្មតា", "ធ្លាប់",
+        // ន
+        "នេះ", "នោះ", "នៅ", "នឹង", "នាង", "នាងខ្ញុំ", "នាក់", "និយាយ", "នាំ",
+        // ប
+        "បាទ", "បាន", "បង", "ប្អូន", "ប៉ុន្មាន", "បន្តិច", "បើក", "បិទ", "ប្រទេស", "ប្រើប្រាស់", "ប្រាប់", "បច្ចេកវិទ្យា", "បាត់ដំបង",
+        // ផ
+        "ផ្ទះ", "ផង", "ផ្សេង", "ផ្លូវ", "ផ្តល់",
+        // ព
+        "ពេល", "ពី", "ពិត", "ព្រោះ", "ពួកយើង", "ពាក្យ", "ពេញ", "ព្រឹក", "ព័ត៌មាន",
+        // ភ
+        "ភ្នំពេញ", "ភាសាខ្មែរ", "ភ្លេច", "ភ្លាម", "ភ្ជាប់",
+        // ម
+        "មាន", "មិន", "មក", "មួយ", "ម៉ោង", "មនុស្ស", "មិត្តភក្តិ", "មិនអីទេ", "មើល", "ម្តង", "ម្ហូប",
+        // យ
+        "យើង", "យក", "យល់", "យូរ", "យ៉ាងណា", "យប់",
+        // រ
+        "របស់", "រួច", "រៀន", "រក", "រស់នៅ", "រហូត", "រ៉", "រាំ", "រីករាយ", "រក្សាទុក", "រៀនសូត្រ",
+        // ល
+        "ល្អ", "លេង", "លុយ", "លឿន", "ល្អណាស់", "លើ", "លុប", "ល្ងាច", "ស្អាត",
+        // វ
+        "វា", "វាយ", "វិញ", "វេលា", "វីដេអូ",
+        // ស
+        "សួស្តី", "សុខសប្បាយ", "ស្រលាញ់", "សូម", "សប្បាយ", "សំខាន់", "សាលារៀន", "សំណាងល្អ", "សៀមរាប", "ស្គាល់", "សុំទោស",
+        // ហ
+        "ហើយ", "ហៅ", "ហេតុអ្វី", "ហ្នឹង", "ហាង", "ហាត់",
+        // ឡ
+        "ឡើង", "ឡាន",
+        // អ & ស្រៈពេញតួ
+        "អរគុណ", "អ្នក", "អរគុណច្រើន", "អ្វី", "អាច", "អត់", "អស់", "អនុញ្ញាត", "អាហារ",
+        "ឥឡូវ", "ឧទាហរណ៍", "ឯកសារ", "ឱកាស"
+    )
+
+    val englishDictionary: List<String> = listOf(
+        "the", "to", "and", "you", "that", "it", "for", "is", "in", "on",
+        "hello", "thanks", "good", "morning", "night", "please", "sorry", "ok", "yes", "no",
+        "Khmer", "Keyboard", "Easy", "Cambodia", "Phnom Penh", "Android", "One UI",
+        "about", "above", "account", "across", "act", "action", "active", "add", "address", "after",
+        "again", "against", "age", "agree", "air", "all", "allow", "almost", "alone", "already",
+        "also", "always", "amazing", "among", "amount", "animal", "another", "answer", "any", "anyone",
+        "anything", "app", "apple", "apply", "are", "area", "around", "arrive", "art", "article",
+        "ask", "at", "audio", "auto", "available", "away", "awesome", "baby", "back", "bad",
+        "bag", "balance", "ball", "bank", "base", "basic", "be", "beautiful", "because", "become",
+        "bed", "been", "before", "begin", "behind", "believe", "best", "better", "between", "big",
+        "bill", "birthday", "bit", "black", "blue", "board", "body", "book", "both", "box",
+        "boy", "break", "bring", "brother", "build", "business", "busy", "but", "button", "buy",
+        "by", "call", "camera", "can", "cannot", "car", "card", "care", "carry", "case",
+        "cat", "catch", "center", "certain", "chance", "change", "chat", "check", "child", "children",
+        "choice", "choose", "city", "class", "clean", "clear", "click", "close", "clothes", "cloud",
+        "coffee", "cold", "color", "come", "common", "company", "compare", "complete", "computer", "confirm",
+        "connect", "contact", "continue", "control", "cook", "cool", "copy", "correct", "cost", "could",
+        "country", "couple", "course", "cover", "create", "credit", "cup", "current", "custom", "cut",
+        "daily", "dance", "dark", "data", "date", "daughter", "day", "deal", "dear", "decide",
+        "deep", "default", "delete", "deliver", "design", "detail", "device", "dictionary", "different", "dinner",
+        "direct", "do", "doctor", "document", "does", "dog", "doing", "done", "door", "double",
+        "down", "download", "dream", "drink", "drive", "drop", "during", "each", "early", "earth",
+        "east", "easy", "eat", "edit", "education", "effect", "effort", "either", "else", "email",
+        "emoji", "end", "energy", "english", "enjoy", "enough", "enter", "equal", "error", "especially",
+        "even", "evening", "ever", "every", "everyone", "everything", "example", "excited", "excuse", "expect",
+        "experience", "explain", "extra", "eye", "face", "fact", "fail", "fall", "family", "famous",
+        "far", "fast", "father", "favorite", "feel", "feeling", "few", "field", "file", "fill",
+        "film", "final", "finally", "find", "fine", "finger", "finish", "fire", "first", "fish",
+        "five", "fix", "floor", "flower", "fly", "focus", "follow", "food", "foot", "forever",
+        "forget", "form", "forward", "four", "free", "fresh", "friday", "friend", "from", "front",
+        "fruit", "full", "fun", "funny", "future", "game", "garden", "general", "get", "gift",
+        "girl", "give", "glad", "glass", "go", "goal", "gold", "gone", "goodbye", "government",
+        "great", "green", "group", "grow", "guess", "guide", "guy", "habit", "hair", "half",
+        "hand", "handle", "happen", "happy", "hard", "have", "he", "head", "health", "hear",
+        "heart", "heat", "heavy", "help", "her", "here", "hey", "hi", "high", "him",
+        "history", "hit", "hold", "holiday", "home", "honest", "hope", "hospital", "hot", "hotel",
+        "hour", "house", "how", "however", "huge", "human", "hundred", "hungry", "hurry", "hurt",
+        "idea", "if", "image", "imagine", "important", "improve", "include", "indeed", "info", "information",
+        "input", "inside", "install", "instead", "interest", "internet", "into", "invite", "issue", "item",
+        "its", "job", "join", "journey", "joy", "just", "keep", "key", "keyboard", "kid",
+        "kind", "king", "kitchen", "know", "knowledge", "language", "large", "last", "late", "later",
+        "laugh", "learn", "least", "leave", "left", "less", "lesson", "let", "letter", "level",
+        "life", "light", "like", "line", "link", "list", "listen", "little", "live", "local",
+        "location", "long", "look", "lose", "loss", "lot", "loud", "love", "low", "luck",
+        "lucky", "lunch", "machine", "magazine", "magic", "mail", "main", "make", "man", "manage",
+        "many", "map", "mark", "market", "marry", "match", "matter", "may", "maybe", "me",
+        "meal", "mean", "meaning", "media", "medical", "meet", "meeting", "member", "memory", "mention",
+        "menu", "message", "middle", "might", "mile", "milk", "million", "mind", "minute", "miss",
+        "mistake", "mobile", "mode", "model", "modern", "mom", "moment", "monday", "money", "month",
+        "more", "most", "mother", "mountain", "mouse", "mouth", "move", "movie", "much", "music",
+        "must", "my", "myself", "name", "nation", "nature", "near", "nearly", "necessary", "need",
+        "network", "never", "new", "news", "next", "nice", "nine", "no", "nobody", "noise",
+        "none", "normal", "north", "not", "note", "nothing", "notice", "now", "number", "nurse",
+        "object", "ocean", "of", "off", "offer", "office", "often", "oil", "okay", "old",
+        "on", "once", "one", "online", "only", "open", "opinion", "option", "or", "orange",
+        "order", "other", "our", "out", "outside", "over", "own", "owner", "page", "pain",
+        "paint", "pair", "paper", "parent", "park", "part", "partner", "party", "pass", "past",
+        "path", "pay", "payment", "peace", "pen", "people", "per", "percent", "perfect", "perhaps",
+        "period", "person", "personal", "phone", "photo", "pick", "picture", "piece", "place", "plan",
+        "plane", "plant", "play", "player", "plus", "point", "police", "policy", "poor", "popular",
+        "position", "possible", "post", "power", "practice", "prepare", "present", "pretty", "price", "print",
+        "private", "probably", "problem", "process", "produce", "product", "program", "project", "promise", "protect",
+        "proud", "provide", "public", "pull", "push", "put", "quality", "question", "quick", "quickly",
+        "quiet", "quite", "radio", "rain", "raise", "range", "rate", "rather", "reach", "read",
+        "ready", "real", "reality", "realize", "really", "reason", "receive", "recent", "record", "red",
+        "reduce", "reflect", "region", "relate", "relax", "release", "remain", "remember", "remove", "repair",
+        "repeat", "reply", "report", "request", "require", "research", "reset", "resource", "respect", "respond",
+        "response", "rest", "result", "return", "review", "rice", "rich", "ride", "right", "ring",
+        "rise", "river", "road", "rock", "role", "room", "round", "route", "rule", "run",
+        "safe", "safety", "same", "sample", "saturday", "save", "say", "scale", "school", "science",
+        "screen", "search", "season", "seat", "second", "secret", "section", "security", "see", "seem",
+        "select", "self", "sell", "send", "sense", "sentence", "serious", "serve", "service", "set",
+        "setting", "settings", "seven", "several", "shake", "shape", "share", "she", "shine", "shirt",
+        "shoe", "shop", "short", "should", "shoulder", "show", "shut", "side", "sign", "signal",
+        "silent", "simple", "simply", "since", "sing", "single", "sister", "sit", "site", "situation",
+        "six", "size", "skill", "skin", "sky", "sleep", "slide", "slow", "small", "smart",
+        "smile", "smoke", "smooth", "snow", "so", "social", "soft", "software", "solution", "solve",
+        "some", "someone", "something", "sometimes", "son", "song", "soon", "sorry", "sort", "sound",
+        "source", "south", "space", "speak", "special", "specific", "speech", "speed", "spell", "spend",
+        "sport", "spot", "spring", "square", "staff", "stage", "stand", "standard", "star", "start",
+        "state", "station", "stay", "step", "stick", "still", "stock", "stop", "store", "story",
+        "straight", "strange", "street", "strong", "student", "study", "stuff", "style", "subject", "success",
+        "such", "sudden", "sugar", "suggest", "summer", "sun", "sunday", "super", "support", "sure",
+        "surface", "surprise", "sweet", "swim", "switch", "system", "table", "take", "talk", "tall",
+        "tap", "task", "taste", "tea", "teach", "teacher", "team", "technology", "tell", "ten",
+        "term", "test", "text", "than", "thank", "thanks", "their", "them", "theme", "then",
+        "there", "these", "they", "thing", "think", "third", "this", "those", "though", "thought",
+        "thousand", "three", "through", "throw", "thursday", "ticket", "time", "tired", "title", "today",
+        "together", "tomorrow", "tone", "tonight", "too", "tool", "top", "topic", "total", "touch",
+        "town", "track", "trade", "train", "training", "travel", "tree", "trip", "trouble", "true",
+        "trust", "truth", "try", "tuesday", "turn", "twelve", "twenty", "twice", "two", "type",
+        "under", "understand", "unit", "until", "up", "update", "upload", "upon", "us", "use",
+        "useful", "user", "usually", "vacation", "value", "various", "version", "very", "video", "view",
+        "village", "visit", "voice", "volume", "wait", "wake", "walk", "wall", "want", "war",
+        "warm", "wash", "watch", "water", "way", "we", "wear", "weather", "web", "website",
+        "wednesday", "week", "weekend", "welcome", "well", "west", "what", "whatever", "when", "where",
+        "whether", "which", "while", "white", "who", "whole", "whom", "whose", "why", "wide",
+        "wife", "will", "win", "wind", "window", "winter", "wish", "with", "within", "without",
+        "woman", "wonder", "wonderful", "word", "work", "worker", "world", "worry", "worth", "would",
+        "write", "writer", "wrong", "year", "yellow", "yesterday", "yet", "young", "your", "yourself",
+        "zero", "zone", "i'm", "you're", "don't", "can't", "won't", "it's", "that's", "we're"
+    )
+
+    private val englishCommonTypos: Map<String, String> = mapOf(
+        "teh" to "the",
+        "hte" to "the",
+        "adn" to "and",
+        "nad" to "and",
+        "taht" to "that",
+        "tath" to "that",
+        "waht" to "what",
+        "hwat" to "what",
+        "wht" to "what",
+        "wehn" to "when",
+        "whre" to "where",
+        "yuo" to "you",
+        "youre" to "you're",
+        "im" to "I'm",
+        "dont" to "don't",
+        "cant" to "can't",
+        "wont" to "won't",
+        "didnt" to "didn't",
+        "doesnt" to "doesn't",
+        "isnt" to "isn't",
+        "arent" to "aren't",
+        "havent" to "haven't",
+        "hasnt" to "hasn't",
+        "wouldnt" to "wouldn't",
+        "couldnt" to "couldn't",
+        "shouldnt" to "shouldn't",
+        "helo" to "hello",
+        "hllo" to "hello",
+        "helllo" to "hello",
+        "thx" to "thanks",
+        "thnks" to "thanks",
+        "thanx" to "thanks",
+        "thnak" to "thank",
+        "plz" to "please",
+        "pls" to "please",
+        "plese" to "please",
+        "pleas" to "please",
+        "sory" to "sorry",
+        "sorrry" to "sorry",
+        "godd" to "good",
+        "goood" to "good",
+        "mornig" to "morning",
+        "mroning" to "morning",
+        "nigth" to "night",
+        "tomorow" to "tomorrow",
+        "tommorow" to "tomorrow",
+        "becuase" to "because",
+        "becasue" to "because",
+        "beacuse" to "because",
+        "realy" to "really",
+        "relly" to "really",
+        "freind" to "friend",
+        "frend" to "friend",
+        "famly" to "family",
+        "famliy" to "family",
+        "mesage" to "message",
+        "messge" to "message",
+        "keybord" to "keyboard",
+        "keybaord" to "keyboard",
+        "khmre" to "Khmer",
+        "recieve" to "receive",
+        "beleive" to "believe",
+        "seperate" to "separate",
+        "definately" to "definitely",
+        "untill" to "until",
+        "wich" to "which",
+        "whcih" to "which",
+        "wiht" to "with",
+        "wtih" to "with",
+        "frmo" to "from",
+        "form" to "from",
+        "jsut" to "just",
+        "konw" to "know",
+        "knwo" to "know",
+        "liek" to "like",
+        "lvoe" to "love",
+        "maek" to "make",
+        "tiem" to "time",
+        "todya" to "today",
+        "wnat" to "want",
+        "writting" to "writing",
+        "langauge" to "language",
+        "englsih" to "english"
+    )
+
+    private val englishWordSet: Set<String> by lazy {
+        englishDictionary.map { it.lowercase() }.toHashSet()
+    }
+
+    private fun matchCase(typed: String, replacement: String): String {
+        if (typed.isEmpty() || replacement.isEmpty()) return replacement
+        if (replacement.any { it in 'A'..'Z' }) return replacement
+        if (typed.all { !it.isLetter() || it.isUpperCase() } && typed.any { it.isLetter() }) {
+            return replacement.uppercase()
+        }
+        if (typed[0].isUpperCase()) {
+            return replacement[0].uppercaseChar() + replacement.substring(1)
+        }
+        return replacement
+    }
+
+    private fun damerauLevenshtein(a: String, b: String, maxDist: Int = 2): Int {
+        val m = a.length
+        val n = b.length
+        if (kotlin.math.abs(m - n) > maxDist) return maxDist + 1
+        val dp = Array(m + 1) { IntArray(n + 1) }
+        for (i in 0..m) dp[i][0] = i
+        for (j in 0..n) dp[0][j] = j
+        for (i in 1..m) {
+            var rowMin = Int.MAX_VALUE
+            for (j in 1..n) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                var best = minOf(
+                    dp[i - 1][j] + 1,
+                    dp[i][j - 1] + 1,
+                    dp[i - 1][j - 1] + cost
+                )
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    best = minOf(best, dp[i - 2][j - 2] + 1)
+                }
+                dp[i][j] = best
+                if (best < rowMin) rowMin = best
+            }
+            if (rowMin > maxDist) return maxDist + 1
+        }
+        return dp[m][n]
+    }
+
+    fun autoCorrectEnglishWord(
+        word: String,
+        customWords: Set<String> = emptySet(),
+        wordFreq: Map<String, Int> = emptyMap()
+    ): String? {
+        if (word.length < 2) return null
+        val lower = word.lowercase()
+        if (customWords.any { it.equals(word, ignoreCase = true) }) return null
+        if (englishWordSet.contains(lower)) return null
+
+        englishCommonTypos[lower]?.let { typoFix ->
+            return if (typoFix == "I'm" || typoFix == "Khmer") typoFix else matchCase(word, typoFix)
+        }
+
+        val freqEn = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
+        val pool = (customWords.filter { it.any { c -> c in 'a'..'z' || c in 'A'..'Z' } } + freqEn + englishDictionary).distinct()
+        val maxD = if (lower.length <= 4) 1 else 2
+
+        var bestWord: String? = null
+        var bestDist = maxD + 1
+        var bestScore = Int.MIN_VALUE
+
+        for (cand in pool) {
+            val cLower = cand.lowercase()
+            if (cLower == lower) continue
+            val d = damerauLevenshtein(lower, cLower, maxD)
+            if (d <= maxD) {
+                val sameStart = if (cLower.firstOrNull() == lower.firstOrNull()) 25 else 0
+                val freqBonus = wordFreq[cand] ?: 0
+                val score = sameStart + freqBonus - d * 40
+                if (d < bestDist || (d == bestDist && score > bestScore)) {
+                    bestDist = d
+                    bestScore = score
+                    bestWord = cand
+                }
+            }
+        }
+        return bestWord?.let { matchCase(word, it) }
+    }
+
+    fun suggestWords(
+        prefix: String,
+        mode: KeyboardMode,
+        customWords: Set<String> = emptySet(),
+        wordFreq: Map<String, Int> = emptyMap()
+    ): List<String> {
+        if (prefix.isEmpty()) return emptyList()
+
+        fun rank(candidates: List<String>): List<String> {
+            val unique = candidates.distinct()
+            val indexMap = HashMap<String, Int>(unique.size)
+            unique.forEachIndexed { idx, w -> indexMap[w] = idx }
+            return unique.sortedWith(
+                compareByDescending<String> { if (customWords.contains(it)) 1 else 0 }
+                    .thenByDescending { wordFreq[it] ?: 0 }
+                    .thenBy { indexMap[it] ?: 0 }
+            ).take(4)
+        }
+
+        if (mode == KeyboardMode.ENGLISH) {
+            val lower = prefix.lowercase()
+            val freqKeys = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
+            val pool = (customWords.toList() + freqKeys + englishDictionary).distinct()
+            val out = mutableListOf<String>()
+            englishCommonTypos[lower]?.let { out.add(matchCase(prefix, it)) }
+            val prefixMatches = rank(pool.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) })
+            out.addAll(prefixMatches)
+            if (out.size < 4 && prefix.length >= 2) {
+                val maxD = if (prefix.length <= 4) 1 else 2
+                val fuzzy = pool
+                    .filter { !it.equals(prefix, ignoreCase = true) }
+                    .mapNotNull { w ->
+                        val d = damerauLevenshtein(lower, w.lowercase(), maxD)
+                        if (d <= maxD) w to d else null
+                    }
+                    .sortedWith(compareBy<Pair<String, Int>> { it.second }.thenByDescending { wordFreq[it.first] ?: 0 })
+                    .map { matchCase(prefix, it.first) }
+                out.addAll(fuzzy)
+            }
+            return out.distinct().take(4)
+        }
+
+        val freqKhKeys = wordFreq.keys.filter { k -> k.none { it in 'a'..'z' || it in 'A'..'Z' } }
+        val pool = (customWords.toList() + freqKhKeys + khmerDictionary).distinct()
+        val matches = pool.filter { it.startsWith(prefix) && it != prefix }
+        if (matches.isNotEmpty()) return rank(matches)
+        return rank(pool.filter { it.contains(prefix) && it != prefix })
+    }
+}
