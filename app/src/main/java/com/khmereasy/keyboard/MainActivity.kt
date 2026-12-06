@@ -2,6 +2,8 @@ package com.khmereasy.keyboard
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -52,19 +54,41 @@ class MainActivity : AppCompatActivity() {
         }
         ViewCompat.requestApplyInsets(rootScrollView)
 
+        val tvVersionBadge = findViewById<TextView>(R.id.tvVersionBadge)
+        tvVersionBadge.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#E8F0FE"))
+            cornerRadius = 999f
+        }
+
         val cardInstall = findViewById<View>(R.id.cardInstallKeyboard)
         val cardActivate = findViewById<View>(R.id.cardActivateKeyboard)
         val cardGuide = findViewById<View>(R.id.cardUserGuide)
         val cardZeroSpace = findViewById<View>(R.id.cardZeroSpace)
+        val btnClearTest = findViewById<TextView>(R.id.btnClearTest)
 
         ivZeroSpaceCheckbox = findViewById(R.id.ivZeroSpaceCheckbox)
         tvStatus = findViewById(R.id.tvStatus)
         etTestBox = findViewById(R.id.etTestBox)
+        etTestBox.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#F8FAFC"))
+            cornerRadius = 12f * resources.displayMetrics.density
+            setStroke((1 * resources.displayMetrics.density).toInt(), Color.parseColor("#E2E8F0"))
+        }
 
+        btnClearTest.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#EFF6FF"))
+            cornerRadius = 8f * resources.displayMetrics.density
+        }
+        btnClearTest.setOnClickListener {
+            etTestBox.setText("")
+        }
+
+        // ១. បញ្ចូលក្តារចុច (INSTALL KEYBOARD) -> បើក Keyboard Settings
         cardInstall.setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         }
 
+        // ២. ដាក់ប្រើប្រាស់ (ACTIVATE KEYBOARD) -> បង្ហាញ Input Method Picker
         cardActivate.setOnClickListener {
             val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             val isEnabled = imm.enabledInputMethodList.any { it.packageName == packageName }
@@ -83,10 +107,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // ៣. របៀបប្រើប្រាស់ (USER GUIDE) -> បង្ហាញសេចក្តីណែនាំកាយវិការ
         cardGuide.setOnClickListener {
             showUserGuideDialog()
         }
 
+        // ៤. ចន្លោះមិនឃើញ (ENABLE ZERO SPACE) -> បើក/បិទ Zero-Width Space (\u200B)
         cardZeroSpace.setOnClickListener {
             val next = !isZeroSpaceEnabled()
             prefs.edit().putBoolean("enable_zero_space", next).apply()
@@ -141,14 +167,13 @@ class MainActivity : AppCompatActivity() {
             • អូស Space ទៅឆ្វេង ឬស្ដាំ = ប្ដូរភាសា (ខ្មែរ ↔ ENGLISH)
             • ចុចលឿនលើ Space ២ដង = រក្សាទុកពាក្យដែលបានវាយ
             • អូសលើផ្ទៃ Keyboard ទៅឆ្វេង = លុបអក្សរ ១ តួ
-            • អូស ? ឡើងលើ = រ៉ | អូស ។ ឡើងលើ = រាំ
-            • ម្រាមពីរអូសឡើង/ចុះ = បើក/បិទ ជួរលេខ
-            • សង្កត់យូរលើ ... (ជាប់ Emoji) = ប្ដូររចនាបថពណ៌ (Theme)
-            • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = Clipboard, ពាក្យរក្សាទុក, ទំហំ, សំឡេង & រំញ័រ
+            • កែអក្សរអង់គ្លេសស្វ័យប្រវត្តិ (Auto-Spell EN) ពេលចុច Space ឬសញ្ញាខណ្ឌ
+            • បិទក្ដារចុចពេលនៅ Layer ២ ឬ Emoji = ត្រឡប់ទៅផ្ទះអក្សរវិញស្វ័យប្រវត្តិ
+            • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = Settings + ✎ Edit/ប្ដូរទីតាំង + កែកម្ពស់ គែម និងទំហំអក្សរ
         """.trimIndent()
 
         AlertDialog.Builder(this)
-            .setTitle("របៀបប្រើប្រាស់ Khmer Easy Keyboard")
+            .setTitle("របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.2")
             .setMessage(guide)
             .setPositiveButton("យល់ព្រម", null)
             .show()

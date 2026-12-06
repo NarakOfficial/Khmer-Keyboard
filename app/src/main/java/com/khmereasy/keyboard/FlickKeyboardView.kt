@@ -180,7 +180,8 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val enterKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1A73E8") }
     private val toolbarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val scrollThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#94A3B8") }
-.parseColor("#1A73EpCharPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+
+    private val topCharPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
         textSize = 16.5f * density
         textAlign = Paint.Align.CENTER
@@ -1049,560 +1050,1135 @@ class FlickKeyboardView @JvmOverloads constructor(
                 val x = event.x
                 val y = event.y
                 if (settingsBtnRect.contains(x, y)) {
-                    triggerKeyFeedback(            if canval topInset = paddingTop.toFloaRects. a            } else {
-                val y x    ollY
-  TextAB && mojiItemRects.indexOfF(settdStdSysId)
-             ug() {
-     gsBtnRect.contains(x, y)) {
-                    triggerKeyFeedback(            AAnim   }
-    }  ugitText(emojiItemRects[idx].fTop.toFloaRects. a            tdSysId)
-            t)
-        }
-
-        if (modebTop,
-                  if (settingsBtnRect.contains(x, downY
-             isFinish               if (isPressed) 
-             abort          postInvalidateOnAnimat    }
-                    }
-                       emojiIsDragging =false
-                    emojiIsDragging = al dint)x   emojiIsDragging = al d    y
-0f, emojiMaxScrollPx)
-                yonEvent.ACTION_CANCEL -> {
-                    velocityTracker?.recycle()
-            Vle()
-         .ob   i(lueAnimat          velocityTt    }
-                false
-                                        emojiItemRects.indexOfF(set.contains(event.x, event.y + emojiScrol = -1
-                    invalidate()
-                    retu } else {
-           hi      bottom) TextAB && mojiItr          if (sett }l startY =         emojiIsDragginiew()
-      hit== KeyRole.EMOJI_TOGty,
-t
-   DOGty,
-t
-.TAP
-ojiIsDragging = al dint)x   emojiIsDragginal d    y
-0f, emojiMaxScro1f) {
-                    lastReleasedKnimator?.cancel()
-        releaseAeedback( )
-    }
-
-    pr
-ect.contains(x, y)) {
-             hit
-        ) tdSysId)
-            hit
-            } else i         leaseAnimProgress <= 0.01           B rep                    invalidathedFromWindo    Delayed(athedFB rep    Runif (fF")
-0LckReadySoundId(sndSte()
-     hit
-            } else i= (kr.key.roleleaseAnimProgress <= 0.0athedFromWindo    Delayed(Steps = 0TPopuRunif (fF"420LckReadySoundId(sndSte()
-     hit
-            } else i&& kr.key.role == KeyRole.CHAack(            hide fit
-       caPreswTexull, forc    lastReleasedKey = null
+                    triggerKeyFeedback(null)
+                    showSettingsPopup()
+                    return true
                 }
-               alidate()
-                  tu } else {
-   Masked) {
-                MotionEvent.ACTION_ = re veloc
-           l startY =         emojiIsDraggin{
-   false
-       val dX
-+ event.getY(1)) / 2f
-            val dyFromDown = event.{
-      dx    1ngsBtnRect, = Ke  if (    1ngsBtnRect, leaseAnimProgress <= 0.0athedFromWindow()
-        rep(Steps = 0TPopuRunif (f)ects. a            tdSysId)
-            e veloc
-            } else if (kr.key.role == KeyRole.SPACE_ 1f
-      xty,
-t
-             val fillPaintsDraggini   dx    swipet.boThresholdPx      if x      if (  -> DOGty,
-t
-.SWIPE_LANG    val fillPaintsDragginY
-    f    ThresholdPx -> DOGty,
-t
-.FLICK_UPnager.FX_KEYPRESS_SPACEBAR
-      DOGty,
-t
-.TAP
-ojiIsDragging = ndex = -1
-                      xty,
-t
- !=_TOGty,
-t
-             if (isPressed) TOGty,
-t
-     xty,
-t
-          if (isPressed)      }  xty,
-t
- in emojiItemRects.indices) {
-  DOGty,
-t
-.SWIPE_LANG                e veloc,hEff�)) "S�ែរ ↔ EN"caPreswTexullonNumberRowVisibleChanged(true{
-  DOGty,
-t
-.FLICK_UP                                        0,
-      e veloc,                        0,
-      downY     val spaceLabel     zerof (is if (forc"ZWSPEnglishEf (isE,                        0,
-      dreswTexullonNu  emojiMaxScrollPx.toInt()
+                val sug = suggestionRects.firstOrNull { it.second.contains(x, y) }
+                if (sug != null) {
+                    triggerKeyFeedback(null)
+                    listener?.onApplySuggestion(sug.first)
+                    return true
+                }
+
+                if (mode == KeyboardMode.EMOJI && emojiViewportRect.contains(x, y)) {
+                    if (!emojiScroller.isFinished) {
+                        emojiScroller.abortAnimation()
+                    }
+                    emojiTouchTracking = true
+                    emojiIsDragging = false
+                    downX = x
+                    downY = y
+                    emojiTouchLastY = y
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
+                    pressedEmojiIndex = emojiItemRects.indexOfFirst { it.second.contains(x, y + emojiScrollY) }
+                    invalidate()
+                    return true
+                }
+
+                val hit = keyRects.firstOrNull { it.rect.contains(x, y) } ?: return false
+                activeKey = hit
+                dragState = DragState.TAP
+                downX = x
+                downY = y
+                lastReleasedKey = null
+                releaseAnimator?.cancel()
+                startPressAnim()
+                triggerKeyFeedback(hit.key.role)
+
+                if (hit.key.role == KeyRole.BACKSPACE) {
+                    listener?.onBackspace()
+                    repeatHandler.postDelayed(repeatBackspaceRunnable, 360L)
+                } else if (hit.key.role == KeyRole.SYMBOLS_TOGGLE) {
+                    repeatHandler.postDelayed(longPressThemeRunnable, 420L)
+                } else if (hit.key.role == KeyRole.CHARACTER) {
+                    showPreview(hit, hit.key.top, isAccent = false)
+                }
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val current = activeKey ?: return false
+                val dx = event.x - downX
+                val dy = event.y - downY
+                if (abs(dx) > 18f * density || abs(dy) > 18f * density) {
+                    repeatHandler.removeCallbacks(longPressThemeRunnable)
+                }
+
+                if (current.key.role == KeyRole.SPACE_CENTER) {
+                    val nextState = when {
+                        abs(dx) > swipeLangThresholdPx && abs(dx) > abs(dy) -> DragState.SWIPE_LANG
+                        dy < -flickThresholdPx -> DragState.FLICK_UP
+                        else -> DragState.TAP
+                    }
+                    if (nextState != dragState) {
+                        dragState = nextState
+                        when (nextState) {
+                            DragState.SWIPE_LANG -> showPreview(current, "ខ្មែរ ↔ EN", isAccent = true)
+                            DragState.FLICK_UP -> showPreview(
+                                current,
+                                if (!isEnglishEffective() && zeroSpaceEnabled) "ZWSP" else "Space",
+                                isAccent = true
                             )
-  R
-       / 2f
-                    dismissPrevlY) }
+                            else -> dismissPreview()
                         }
                         invalidate()
                     }
-                    retutdSysId)
-            e veloc
-            } else i   kr.key.&&  fa< -swipect/med
-    Px      if x      if (  Phas15ty && emojiMaxScrollPx > TOGty,
-t
-   DOGty,
-t
-.SWIPE_ AudioManager.FX_KEYPRESS_D     Y = null
-     = if (pressedEmojiIndex >= 0) tY = null
-     1    twoFingerStartY = null
-          B rep                    invalid}le == KeyRole.CHAack(            e veloc,hE⌫"caPreswTexull, forc    lastReleasedKcrol = -1
-                    invalidate()
-                    retu } else {
-           newy,
-t
-             val fillPaintsDrae veloc
-            } else i   kr.key.&&  fa>val desiredH =      if x      if (  Phas35feWav(prof, rk)?.let { pa{
-  DOGty,
-t
-.SWIPE_key.r    val fillPaintsDrae veloc
-         in      )
-           kr.key.role =,FT_PUNCT || kr.key.role ==     Y
-    f    ThresholdPx ->
-wVisibleChanged(true{
-  DOGty,
-t
-.FLICK_UP    val fillPaintsDrae veloc
-            } else i   kr.key.&& e veloc
-            } else if      f    ThresholdPx if     =   if x  ct.t85feWav(prof, rk)?.let { pa{
-  DOGty,
-t
-.FLICK_    
-.FX_KEYPRESS_SPACEBAR
-      DOGty,
-t
-.TAP
-ojiIsDragging = tutdSysId)
-            newy,
-t
- !=_TOGty,
-t
-             if (isPressTOGty,
-t
-     wy,
-t
-          if (isPress     }  wy,
-t
- in emojiItemRects.indices) DOGty,
-t
-.SWIPE_key.r                e veloc,hE!@#"caPreswTexullonNumberRowVisibleChanged(trueDOGty,
-t
-.FLICK_                    e veloc,he veloc
-           ?:he veloc
-       caPreswTexullonNumberRowVisibleChanged(trueDOGty,
-t
-.FLICK_UP                e veloc,he veloc
-           ?:h""caPreswTexullonNumberRowVisibleChanged(trueDOGty,
-t
-.TAP        e veloc
-            } else i   kr.key)             e veloc,he veloc
-       caPreswTexull, forc    lastReleasedK_SPACEBAR
-      Unit
-ojiIsDragging = ndex = -1
-                 = -1
-                    inv}             alidate()
-                  tu } else {
-   Masked) {
-                MotionEvent.ACTIOathedFromWindow()
-        rep(athedFB rep    Runif (f)MotionEvent.ACTIOathedFromWindow()
-        rep(Steps = 0TPopuRunif (f)ects. a           = re veloc
-           l startY =         emojiIsDraggin{
-  finaly,
-t
-   TOGty,
-t
+                    return true
+                }
 
-+ event.getY(1)) / 2f
-                    dismiss }
-    }
-
-    prie veloc)
-     dismissPreview()
-                    activeKTOGty,
-t
-   DOGty,
-t
-.TAP
-tdSysId)
-            Steps = 0
-      leaseAnimProgress <= 0.01teps = 0
-                longPressHandlecrol = -1
-                    invalidate()
-                    retu } else {
-       m) }
- naly,
-t
-    DOGty,
-t
-.SWIPE_ Audio= KetY = null
-                   if (sysId >     Y = null
-     = if (pressedEmojiIndex >= 0) l
-          B rep                    invalid}le == KeyRole.CHAack( = -1
+                if (current.key.role == KeyRole.CHARACTER && dx < -swipeDeleteStartPx && abs(dx) > abs(dy) * 1.15f) {
+                    dragState = DragState.SWIPE_DELETE
+                    if (deletedSteps == 0) {
+                        deletedSteps = 1
+                        listener?.onBackspace()
+                    }
+                    showPreview(current, "⌫", isAccent = false)
                     invalidate()
                     return true
-        m) }
- naly,
-t
-    DOGty,
-t
-.SWIPE_key.rif (pressedEmojiIndex >=t)
-   t<DualFlickKey>>()
-        if (mode            v                        } else             va      }
-        val main = if (mode   val main = if (molickLay  val main =KHMERManager.FX_KEYPRESS_RETURN
- ()
-        if (mo              invalidate()
-                                          requestLay)
-                        buildLayoutRe = -1
-                    invalidate()
-                    retu } else {
-            }e veloc
-            val sysId = when (role) {
-     kr.key.MotionEvent.ACTION_CANCELggin{
-  ouph(em) }
- naly,
-t
-    DOGty,
-t
-.FLICK_    )he veloc
-           ?:he veloc
-       lickLae veloc
-       (pressedEmojiIndex >= 0) l
-                     out               invalid}le == KeyRole.CHAack(           kr.key.role =,FT_PUNCT || kr.key.role ==.MotionEvent.ACTION_CANCELggin{
-  ouph(em) }
- naly,
-t
-    DOGty,
-t
-.FLICK_UP)he veloc
-           ?:he veloc
-       lickLae veloc
-       (pressedEmojiIndex >= 0) l
-                     out               invalid}le == KeyRole.CHAack(           kr.          {          if (isPressed)      }
- naly,
-t
- in emojiItemRects.indices) {
-  DOGty,
-t
-.SWIPE_LANG    {                        0,
-            xt    va          val spaceLabel = y  val main =KHMERlickLay  val main = if (mo                        0,
-                  va   xt                            0,
-      downvent.pointerCount == 2 && mode != KeyboardMode.SYMBOLS && mode != Keyboardddddddddddddddddddddddddt)
-   t  xt                            0,
-      }                        0,
-      )
-                        requestLayout(tLayout()
-                        buildLayoutRects(    }                        0,
-  DOGty,
-t
-.FLICK_UP    {                        0,
-          ouph(em) }Y     val spaceLabel     zerof (is if (forc"\u200BEnglishE "                        0,
-      l
-                     out               invalidcts(    }                        0,
-  R
-      {                        0,
-                contente velocTimeMillis             requestLayout(tLayout(    ns.foo1f) f (isTapMs <")
-0Lcode != Keyboarddddddddddddddddddddddddd1f) f (isTapMs = 0Le != Keyboarddddddddddddddddddddddddd1
-          Save    Word             requestLayout(tLayout(x
-                        } else {
-  dddddddd1f) f (isTapMs = nowe != Keyboarddddddddddddddddddddddddd1
-                     " ")                        0,
-      }                        0,
-  }emojiItemRects[idx].first)
-                        }
-                tiveKey = (kr.key.role    {                        0t)
-   t<DualFlickKey>>()
-        if (mode            v                        } else         t)
-        }
-
-       KHMERle == KeyboardMode.SYMBOLSiousLang == KeyboardMode.E       0,
-                  va = Ke              invalidcts(    }                        0,
-  N
- ()
-        if (mo              invalid    }                        0)
-                        requestLayout()
-                        buildLayoutRe    }
-                tiveKey   (kr.key.rol   {                        0t)
-   t<DualFlickKey>>()
-       S && mo            v                        } else         t)
-        }
-
-       KHMERle == KeyboardMode.SYMBOLSiousLang == KeyboardMode.E       0,
-                  va = Ke              invalidcts(    }                        0,
-  y
-             cityTracker?.yVelocity ressed) 
-             abort          postInvalidateOnAnimat   0,
-  N
- ()
-       S &&               invalid    }                        0)
-                        requestLayout()
-                        buildLayoutRe    }
-                tiveKey   (kr.key.role   {                        0.bottom?.toIntOrNul()
-  veloc
-          I_CAT_TAB && kr.mpleIds["${profKe       0,
-  y
-             cityTracker?.yVelocity ress
-             abort          postInvalidateOnAnimat   0)
-                        buildLayoutRe    }
-                tiveKey   (kr.key.r->d1
-                     e veloc
-       ) val sysId = when (role) {
-               Unit
-ojiIsDragging = ndexysId)
-           1
-          ndDel(c    lastReleasedKey = null
                 }
-               alidate()
-                  tu } else {
-   Masked) {
-                MotionEvent.ACTION_CAathedFromWindow()
-        rep(athedFB rep    Runif (f)MotionEvent.ACTIOathedFromWindow()
-        rep(Steps = 0TPopuRunif (f)ects. a           / 2f
-                    dismiss          vrtedEm }
+
+                val newState = when {
+                    current.key.role == KeyRole.CHARACTER && dx > 52f * density && abs(dx) > abs(dy) * 1.35f ->
+                        DragState.SWIPE_RIGHT
+                    current.key.role in listOf(KeyRole.SPACE_LEFT_PUNCT, KeyRole.SPACE_RIGHT_PUNCT) && dy < -flickThresholdPx ->
+                        DragState.FLICK_UP
+                    current.key.role == KeyRole.CHARACTER && current.key.bottom != null && dy > flickThresholdPx && dy >= abs(dx) * 0.85f ->
+                        DragState.FLICK_DOWN
+                    else -> DragState.TAP
+                }
+
+                if (newState != dragState) {
+                    dragState = newState
+                    when (newState) {
+                        DragState.SWIPE_RIGHT -> showPreview(current, "!@#", isAccent = true)
+                        DragState.FLICK_DOWN -> showPreview(current, current.key.bottom ?: current.key.top, isAccent = true)
+                        DragState.FLICK_UP -> showPreview(current, current.key.bottom ?: "", isAccent = true)
+                        DragState.TAP -> if (current.key.role == KeyRole.CHARACTER) showPreview(current, current.key.top, isAccent = false)
+                        else -> Unit
+                    }
+                    invalidate()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                repeatHandler.removeCallbacks(repeatBackspaceRunnable)
+                repeatHandler.removeCallbacks(longPressThemeRunnable)
+                val current = activeKey ?: return false
+                val finalState = dragState
+                dismissPreview()
+                startReleaseAnim(current)
+                activeKey = null
+                dragState = DragState.TAP
+
+                if (longPressHandled) {
+                    longPressHandled = false
+                    invalidate()
+                    return true
+                }
+
+                if (finalState == DragState.SWIPE_DELETE || deletedSteps > 0) {
+                    if (deletedSteps == 0) {
+                        listener?.onBackspace()
+                    }
+                    invalidate()
+                    return true
+                }
+                if (finalState == DragState.SWIPE_RIGHT) {
+                    mode = if (mode == KeyboardMode.SYMBOLS) previousLang else {
+                        previousLang = if (mode == KeyboardMode.ENGLISH) KeyboardMode.ENGLISH else KeyboardMode.KHMER
+                        KeyboardMode.SYMBOLS
+                    }
+                    requestLayout()
+                    buildLayoutRects()
+                    invalidate()
+                    return true
+                }
+
+                when (current.key.role) {
+                    KeyRole.CHARACTER -> {
+                        val out = if (finalState == DragState.FLICK_DOWN) current.key.bottom ?: current.key.top else current.key.top
+                        listener?.onCommitText(out)
+                    }
+                    KeyRole.SPACE_LEFT_PUNCT, KeyRole.SPACE_RIGHT_PUNCT -> {
+                        val out = if (finalState == DragState.FLICK_UP) current.key.bottom ?: current.key.top else current.key.top
+                        listener?.onCommitText(out)
+                    }
+                    KeyRole.SPACE_CENTER -> {
+                        when (finalState) {
+                            DragState.SWIPE_LANG -> {
+                                val nextLang = if (isEnglishEffective()) KeyboardMode.KHMER else KeyboardMode.ENGLISH
+                                previousLang = nextLang
+                                if (mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
+                                    mode = nextLang
+                                }
+                                requestLayout()
+                                buildLayoutRects()
+                            }
+                            DragState.FLICK_UP -> {
+                                val out = if (!isEnglishEffective() && zeroSpaceEnabled) "\u200B" else " "
+                                listener?.onCommitText(out)
+                            }
+                            else -> {
+                                val now = System.currentTimeMillis()
+                                if (now - lastSpaceTapMs < 360L) {
+                                    lastSpaceTapMs = 0L
+                                    listener?.onSaveLastWord()
+                                } else {
+                                    lastSpaceTapMs = now
+                                    listener?.onCommitText(" ")
+                                }
+                            }
+                        }
+                    }
+                    KeyRole.SYMBOLS_TOGGLE -> {
+                        mode = if (mode == KeyboardMode.SYMBOLS) previousLang else {
+                            if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) {
+                                previousLang = mode
+                            }
+                            KeyboardMode.SYMBOLS
+                        }
+                        requestLayout()
+                        buildLayoutRects()
+                    }
+                    KeyRole.EMOJI_TOGGLE -> {
+                        mode = if (mode == KeyboardMode.EMOJI) previousLang else {
+                            if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) {
+                                previousLang = mode
+                            }
+                            emojiScrollY = 0f
+                            emojiScroller.abortAnimation()
+                            KeyboardMode.EMOJI
+                        }
+                        requestLayout()
+                        buildLayoutRects()
+                    }
+                    KeyRole.EMOJI_CAT_TAB -> {
+                        activeEmojiCatIndex = current.key.bottom?.toIntOrNull() ?: 0
+                        emojiScrollY = 0f
+                        emojiScroller.abortAnimation()
+                        buildLayoutRects()
+                    }
+                    KeyRole.EMOJI_ITEM -> listener?.onCommitText(current.key.top)
+                    KeyRole.BACKSPACE -> Unit
+                    KeyRole.ENTER -> listener?.onEnter()
+                }
+                invalidate()
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                repeatHandler.removeCallbacks(repeatBackspaceRunnable)
+                repeatHandler.removeCallbacks(longPressThemeRunnable)
+                dismissPreview()
+                activeKey?.let { startReleaseAnim(it) }
+                activeKey = null
+                dragState = DragState.TAP
+                longPressHandled = false
+                invalidate()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
     }
 
-    priiyTt    }
-            iew()
-                    activeKTOGty,
-t
-   DOGty,
-t
-.TAP
-mProgress <= 0.01teps = 0
-                longPressHandle        }
-               alidate()
-                  tu        tu        ate()
- canvas:     }
-
-    overr)ateOnAnimation()
+    private fun buildPreviewBackground(isAccent: Boolean): GradientDrawable {
+        val fillColor = when {
+            isAccent && currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2563EB")
+            isAccent -> Color.parseColor("#1A73E8")
+            currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#383E4B")
+            else -> Color.WHITE
         }
-         B regr}
-  (PreswTexhEvent(ev): GradientCanvf (fct: RectF, tintRadiCor
-              val fillPPreswTexu&& e velocTPopuyboardMode.STPopu.ONEUI_DARK Motect, iparseect, ("#2563EB")             PreswTexuMotect, iparseect, ("#1A73E8")             e velocTPopuyboardMode.STPopu.ONEUI_DARK Motect, iparseect, ("#383E4B")             R
-      ect, if (islickLayout.khmerNumberRst, 15Cor
-              val fillPPreswTexu&& e velocTPopuyboardMode.STPopu.ONEUI_DARK Motect, iparseect, ("#60A5FA")             PreswTexuMotect, iparseect, ("#1D4ED8")             e velocTPopuyboardMode.STPopu.ONEUI_DARK Motect, iparseect, ("#4B5563")             R
-      ect, iparseect, ("#CBD5E1")u        tu        ate()
- GradientCanvf (f(lueAnimator.ofFloat(1fshap
-   GradientCanvf (f.RECTANGLE  topInset + 4fr.rect, co()
-  r.rect, cornor.ofFloat(1fse iconF(RadiCor
- )or.ofFloat(1fse ct, 15((1suggestionBarHeightPowH = kbHeight / ,Rst, 15Cor
-       }
-            start()
-                   kr startRel, l    : at_$idcaPreswTexhEvent(ev)ent: MotionEvenl    MOJI && l =             }
- ityTracker = null
-        previewDismi) {
-     ()?.canyboa
-     gsBtnRect.contRACTEv = ng = fal     extlueAnimator.ofFloat(1fffffgravH =   GravH =.      
-ect.contains(x, y xty val= 21 1) * cellH - keyGalevf).apply 0            val thumbW = 3f o      Provid     ViewO      Provid       GROUND         if (needslipToO      ullonNu  emojiMaxScr    }
-        ssPending = falullov   }
-        ssPendi?.canyb ?.can      stv, (54uggestionBarHeightP, (52uggestionBarHeightP, , forcueAnimator.ofFloat(1fffffis    }f (fc         longPressHandlesetB regr}
-  Canvf (f(Cor
- Canvf (f(Cor
- .TRANSPARENT))             tu        tu        RACTEv = ssPending = falu startY =   previewve
-        )
-        releaseAtv.y xtty
-      releaseAtv.b regr}
-         }       B regr}
-  (PreswTex  releaseAtv.se     iconF(pCharPaint)
-     PreswTexu|| e velocTPopuyboardMode.STPopu.ONEUI_DARK.rect, if (isBlueAcect, iparseect, ("#0F172A")         Px - 4f * densilo colIntArray(2)         getLocf).apIn      sloec.getSize(widtmpadding    Wullov.pPaintmpaddin          ) heightMeasureSpe(mpadding    Wu+ 28suggestionBarHeightPowH = kbHeight (54uggestionBarHeightP) heightMeasurhSpe(52uggestionBarHeightP heightMeasur     loc[0]    val botwText(kr. - wt.getarHeightPowH = kIn(8,        va.foo8PowH = kbHeight 8P) heightMeasury    loc[1]    val bot   l- hval gridUsableW =HeightP  releaseAtv.pivoaint)wt.getY(0) + evtv.pivoa    hottomInset = padding) {
-     ()?.can?.isShow     llonNumator.ofFloat(1f     ()?.can?.upolat (set,     )pCharPaint)
-     1f)        
-     !y
-     u|| 1f)        eswTexu!=aPreswTexng == KeyboardMode.Etv.s }
+        val strokeColor = when {
+            isAccent && currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#60A5FA")
+            isAccent -> Color.parseColor("#1D4ED8")
+            currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#4B5563")
+            else -> Color.parseColor("#CBD5E1")
+        }
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerRadiusPx
+            setColor(fillColor)
+            setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
+        }
+    }
 
-int)0.9cityTracker?.yVeloctv.s }
-
-Ynt)0.9cityTracker?.yVeloctv.alphaply ityTracker?.yVeloctv.a        
-ojiIsDragging = ndex.s }
-
-i(MaxScrollPx).coerceIndex.s }
-
-Y(MaxScrollPx).coerceIndex.setD 0f).ap(75LxScrollPx).coerceIndex.set interpolator           interpolator xScrollPx).coerceIndex.s           }
-  out(x
-                       tv.s }
-
-int)1ityTracker?.yVeloctv.s }
-
-Ynt)1ityTracker?.yVeloctv.alphaply ityTracker?.yVtu        t
-                   tv.s }
-
-int)0.8cityTracker?.yVtv.s }
-
-Ynt)0.8cityTracker?.yVtv.alphaplycityTracker?.yV     ()?.can?.      = wtyTracker?.yV     ()?.can?.h ->
-    htyTracker?.yV     ()?.can?.    AtLocf).ap(this, GravH =.NO_GRAVITY, (sett
-cker?.yVeloctv.a        
-ojiIsDragging = .s }
-
-i(MaxScrollPx).coerceI.s }
-
-Y(MaxScrollPx).coerceI.alpha(MaxScrollPx).coerceI.setD 0f).ap(85LxScrollPx).coerceI.set interpolator           interpolator xScrollPx).coerceI.            }
-        dddd1f)        
-     y
-      releaseA1f)        eswTexu=aPreswTexlW
+    private fun showPreview(kr: KeyRect, label: String, isAccent: Boolean) {
+        if (label.isEmpty()) return
+        previewDismissPending = false
+        if (previewPopup == null) {
+            val tv = TextView(context).apply {
+                gravity = Gravity.CENTER
+                textSize = 21f
+                elevation = 10f * density
+                outlineProvider = ViewOutlineProvider.BACKGROUND
+                clipToOutline = true
             }
-        / 2f
-          ct: RectF, tintp.canyb ssPendi?.cany startY =   previeRACTEv = ssPending = falu startY =   previem) }Yp.can.isShow    || ityTracker = null
-   =             }
- ityTracker = null
-      onNu  emojiMawve
+            previewTextView = tv
+            previewPopup = PopupWindow(tv, (54 * density).toInt(), (52 * density).toInt(), false).apply {
+                isTouchable = false
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            }
+        }
+        val tv = previewTextView ?: return
+        tv.animate().cancel()
+        tv.text = label
+        tv.background = buildPreviewBackground(isAccent)
+        tv.setTextColor(
+            if (isAccent || currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE else Color.parseColor("#0F172A")
         )
-        releaseAtv.a        
-ojiIsDraggin.alpha(t.height()).coer.s }
 
-i(0.88.height()).coer.s }
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        val measuredTextW = tv.paint.measureText(label)
+        val w = (measuredTextW + 28f * density).toInt().coerceAtLeast((54 * density).toInt())
+        val h = (52 * density).toInt()
+        val x = (loc[0] + kr.rect.centerX() - w / 2f).toInt().coerceIn(8, (width - w - 8).coerceAtLeast(8))
+        val y = (loc[1] + kr.rect.top - h - 6f * density).toInt()
 
-Y(0.88.height()).coer.setD 0f).ap(70LckReadySoundId.set interpolator           interpolator xScrollPx).coe.withEndAewport{urn true
-        m) }ityTracker = null
-   = {
-de.E       0,
-           acker = null
-        previewDismi   0,
-       .can.()
-        settingjiMaxScr    }
+        tv.pivotX = w / 2f
+        tv.pivotY = h.toFloat()
+
+        if (previewPopup?.isShowing == true) {
+            previewPopup?.update(x, y, w, h)
+            if (lastPreviewLabel != label || lastPreviewAccent != isAccent) {
+                tv.scaleX = 0.90f
+                tv.scaleY = 0.90f
+                tv.alpha = 1f
+                tv.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(75L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            } else {
+                tv.scaleX = 1f
+                tv.scaleY = 1f
+                tv.alpha = 1f
+            }
+        } else {
+            tv.scaleX = 0.80f
+            tv.scaleY = 0.80f
+            tv.alpha = 0f
+            previewPopup?.width = w
+            previewPopup?.height = h
+            previewPopup?.showAtLocation(this, Gravity.NO_GRAVITY, x, y)
+            tv.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(85L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
         }
-lPx).coerceI.                start()
-           TPopuPi    if cankr startRel= {
-de.E    tPopuPismiss()
-        setting leftInsain     Linear           extlueAnimator.ofFloat(1fckLantf).applyLinear      .VERTICAL.ENTER || isBlueAca    (8uggestionBarHeightP heightMendlesetP)
-    (pad, pad, pad, padP heightMendleb regr}
-     GradientCanvf (f(lueAnimator.ofFloat(1ft(1fse iconF(    e velocTPopuyboardMode.STPopu.ONEUI_DARK.rect, iparseect, ("#2B303B")BlueAcect, if (isterX(), topY, topChfr.rect, co()
-14            val thumbW = 3f se ct, 15((1uggestionBarHeightP, ect, iparseect, ("#CBD5E1")(left, top, right, bottom))
-alevf).apply + suggestionBarHeighttu } else {rdMode.STPopu.entkLayapPx / 2f
+        lastPreviewLabel = label
+        lastPreviewAccent = isAccent
+    }
 
-tPopuOp).apporEachIndexed { rIdisSelect     tPopuOp).app== e velocTPopuEachIndexed { rIdr     Linear           extlueAnimator.ofFloat(1ft(1fckLantf).applyLinear      .HORIZONTALor.ofFloat(1fffffgravH =   GravH =.      _VERTICAL.ENTER || isBhtMeasurhPa    (12uggestionBarHeightP heightMendlehtMeasurvPa    (9uggestionBarHeightP heightMendlehtMesetP)
-    (hPa ,rvPa , hPa ,rvPa )urn true
-        m) }isSelect  = {
-de.E       0,
-      b regr}
-     GradientCanvf (f(lueAnimator.ofFloat(1ft(1ft(1ft(1fse iconF(ect, iparseect, ("#1A73E8")              canvas.save()fr.rect, co()
-10            val thumbW = 3f  estore()
+    private fun dismissPreview() {
+        val popup = previewPopup ?: return
+        val tv = previewTextView ?: return
+        if (!popup.isShowing || previewDismissPending) return
+        previewDismissPending = true
+        tv.animate().cancel()
+        tv.animate()
+            .alpha(0f)
+            .scaleX(0.88f)
+            .scaleY(0.88f)
+            .setDuration(70L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                if (previewDismissPending) {
+                    previewDismissPending = false
+                    popup.dismiss()
+                }
+            }
+            .start()
+    }
+
+    private fun showThemePickerPopup(kr: KeyRect) {
+        themePopup?.dismiss()
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (8 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.parseColor("#2B303B") else Color.WHITE)
+                cornerRadius = 14f * density
+                setStroke((1 * density).toInt(), Color.parseColor("#CBD5E1"))
+            }
+            elevation = 12f * density
+        }
+
+        KeyboardTheme.entries.forEach { themeOption ->
+            val isSelected = themeOption == currentTheme
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val hPad = (12 * density).toInt()
+                val vPad = (9 * density).toInt()
+                setPadding(hPad, vPad, hPad, vPad)
+                if (isSelected) {
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#1A73E8"))
+                        cornerRadius = 10f * density
                     }
-    t(1fse OnC    v
-      role == KeyRole.CHAack( ecTPopu(tPopuOp).ap   triggerKeyFeedback(            TPopustener?.oPopuOp).ap   triggerKeyFeedback(tPopuPismiss()
-        settingjiMaxScr    }
-        }
-EachIndexed { rIdswatchy val= (15uggestionBarHeightP heightMendle rIdswatch   View     extlueAnimator.ofFloat(1ft(1fl     ParamsplyLinear      .L     Params(swatchy va,dswatchy valueAnimator.ofFloat(1ft(1ft(1fmarginEn    (10uggestionBarHeightP heightMendlehtMe        }
-    t(1fb regr}
-     GradientCanvf (f(lueAnimator.ofFloat(1ft(1ft(1fshap
-   GradientCanvf (f.OVAL
-Float(1ft(1ft(1ft(1fse iconF(ect, iparseect, (oPopuOp).ap.swatchHex)              canvas.sse ct, 15(             canvas.save((t.right, kr.recrHeightPowH = kbHeight / ,             canvas.save(ect, iparseect, (m) }isSelect  = "#FFFFFFEnglishoPopuOp).ap.borderHeerceIn(0f, emojiMaxScro   settingjiMaxScr    }
-        }
-EachIndexed { rIdl     y
-ng = fal     extlueAnimator.ofFloat(1fffffl     ParamsplyLinear      .L     Params(0,yLinear      .L     Params.WRAP_CONTENTjiMaxScrollPx).coerceIy xtty
-oPopuOp).ap.l    Km
-ect.contains(x, y xty val= 13.5f       }
-    t(1fse     iconF(pCharPaint)
- ressed)           if (emojiIsDragging) {sSelect      ect, if (islickLayou    canvas.save() velocTPopuyboardMode.STPopu.ONEUI_DARK Motect, iparseect, ("#F1F5F9"c    lastReleasedK_SPACEBAR
-      ect, iparseect, ("#000000"         buildLayoutRe    }
-            centerX(), y, topCharPaint)
- eyGaadd fal swatch)pCharPaint)
- eyGaadd fal      ) 
-rue
-        m) }isSelect  = {
-de.E       0,
-   leftheck y
-ng = fal     extlueAnimator.ofFloat(1fffffrceIy xtty
-"✓"or.ofFloat(1fffffrceIy xty val= 13.5f       }
-    t(1ft(1fse     iconF(ect, if (isterX(), topY, topC}             alidayGaadd fal theckcenterX(), y, topCharPaint)
- tInsain  aadd fal row)      }
-            retu .can     164uggestionBarHeightP heightMeasur .canH   (104uggestionBarHeightP heightMeasur .canyb ?.can      stInsain  ,u .can ,u .canH, , forcueAnimator.ofFloat(1fis    }f (fc  onNu  emojiMaxScrisOutside    }f (fc  onNu  emojiMaxScrsetB regr}
-  Canvf (f(Cor
- Canvf (f(Cor
- .TRANSPARENT))         } - 4f * densilo colIntArray(2)         getLocf).apIn      sloec.getSize(widt     loc[0]    val botempSarHeightPowH = kIn(8,        va .can  oo8PowH = kbHeight 8P) heightMeasury    loc[1]    val bot   l-  .canH - 8suggestionBarHeightP
-,
-       .can.    AtLocf).ap(this, GravH =.NO_GRAVITY, (sett
-cker?.yVtPopuPismi = sismi         start()
-                   if canvfun onDraw(c       if cass()
-        setting leftm()
-     xgY = contenServicf(Co   xgYCLIPBOARD_SERVI  leas? Clip()
-   anager  setting left velocClip()
- m?.primaryClip?Y =     At(0)?owH = kTo     e   extlI_CAat_$id(lI_Cr    hit
-     xgY = con?Y =     At(0)?ontsleas? Clip()
-   anage      if caDdback(         o   xgYCLIPBOARD_SERVIdl   ✓"or.oD= if caD? Clip()
-   anagip?Y =     At(0)?owH = is, GravH4       cursorX += cellW
-     ""ft(1ft(1fse 9=     AMaxScr    }
-        }
-EocTP.x rrontsleas? Clip()
-   otncf).ap(this, G(=     Ae()
-              (}
-        }
-EocTP.x rrontsleas? Clip()
-   otncf).iu)lg = fa    .c)-fg = al dint)x   emojiIsDragginal d    y
-0f, emojiMaxScro1f) {
-               DL     Params.WRAP_CONTENTjiMaxScrollPx).coerceIy xtty
-oPopuOp).ap.l    Km
-ect.contains(x, y xty val= 13.5f       }
-    t(1fse     iconF(pCharPaint)
- ressed)      �n u     164uggestionBarHeightP heightM releas += celllllllse          "ess
-     wsot(1fnxtlueAnimator.a0 n.s }dlesetP)
-    (pad, pad, pad, padP 
-    (pwgle  wsot(1fnxtlur"=aA(tempSarHeightPowH = kIn(8,     �
-.arPaint)
- rtains(x,l)
- rad, pad, padP 
-    (pwgle tempSarHeightPowH = kIn(8,     �
-.arPaint)
- rtains(x,l)
- rad, pad, padP  (pwgle tempSarHeissed)      �n u=S &&        Iess
-     wso          abort      ins(x,  extlueAnimator.ofFloaathedFromWindow()
-&fcoerceIiIsDragginal> DOGty,
-t
-.FLICK_UPnage-)if cENT))         }ains(x,l)
- rad, pad, p ffuowVisibleChanged(f(x,l)
- rad, pad,fuowo(x,l)
- rad, pad, .c)-f.(Siv           thumbTop,  oned ns.         Unitvf (f.OVAL
-Float(1float(1float(1float(1float(1float(1ep�s ip4TNc)-f.(Siv   SC    l�vieRACTEv(ceIyAl�vieR7iSk_ibleChy,
-t
-.FLICK_UPnage-)if cENT))eloatJI_TOGGLE) {
-               ieR7S7iSk_ibleChy,
-t
-.FLIUPnage-)if cENT))eloatJI_TOGGLE) {
-              Ku  emojiMaxScrsetB regr}
-  Canvf (f(Cor
- Canvf (f(Cor
- .TRANSPARENT))         } -                    emojiIsDragging = true
-                        pressedEmojiIndex = -1
+                }
+                setOnClickListener {
+                    setTheme(themeOption)
+                    listener?.onThemeChanged(themeOption)
+                    themePopup?.dismiss()
+                }
+            }
+
+            val swatchSize = (15 * density).toInt()
+            val swatch = View(context).apply {
+                layoutParams = LinearLayout.LayoutParams(swatchSize, swatchSize).apply {
+                    marginEnd = (10 * density).toInt()
+                }
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(themeOption.swatchHex))
+                    setStroke(
+                        (1.5f * density).toInt().coerceAtLeast(1),
+                        Color.parseColor(if (isSelected) "#FFFFFF" else themeOption.borderHex)
+                    )
+                }
+            }
+
+            val label = TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = themeOption.labelKm
+                textSize = 13.5f
+                setTextColor(
+                    when {
+                        isSelected -> Color.WHITE
+                        currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#F1F5F9")
+                        else -> Color.parseColor("#000000")
                     }
-         
-   S       pressedEmojiIndex = -1
-D                    }
-         
-   S       presse.ofFY(0) + ey.              pre.mojiItem_2T        }
-         
- kRPnag cy = rect.centerY()
-  rY()sBtnP) height., padP 
-    (pwgle tempSarHeightPo(t., padP 
-    (pwgle tempSarHeightPo(t., pdP 
-    (pwgle tempSar3Drae  o   xgYCLIPBOARD_SEur?�P) height., padP 
-    (pwgle tempSarHeightPo(t., padP 
-e ressed)           if (emol
-                MotiPBOARD_SE  }
-       oe  ) val sysId = when }
- miss()
-       S &&        IeEhtPoe(c terY()
-  rY()sBtnP) height., paduotiPBOARD_SE  }
-       oe  ) vDi*  Unit
-odtT?Y =    PreswTexu|| e velocTPopuyboardMozdey.              pre.mojiItem_2T        }
-         
- kRPnag cy = rect.centerY()
-  rY()sBtnP) height., padP 
-    (pwgle tempSarHeightdseu)ag cy = rect.c  empC}     tSxdn      
- k bot         rep(athedFB rep    Runif (f)MotionEvent.ACTIOathedFromWindow()
-        rep(Steps = 0TPopuRunif (f)ects. a           = re velnChRfre v�indow()
-        rep(Steps = 0TPopuRunif (f)ects. a           = re velnChRfre v�indp     Params.WRAP_CONTENTjiMaxScrollPx).coerceIy xtty
-oPopuPelsx9+�EPels
+                )
+            }
+
+            row.addView(swatch)
+            row.addView(label)
+
+            if (isSelected) {
+                val check = TextView(context).apply {
+                    text = "✓"
+                    textSize = 13.5f
+                    setTextColor(Color.WHITE)
+                }
+                row.addView(check)
+            }
+
+            container.addView(row)
+        }
+
+        val popupW = (164 * density).toInt()
+        val popupH = (104 * density).toInt()
+        val popup = PopupWindow(container, popupW, popupH, false).apply {
+            isTouchable = true
+            isOutsideTouchable = true
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        val x = (loc[0] + kr.rect.left).toInt().coerceIn(8, (width - popupW - 8).coerceAtLeast(8))
+        val y = (loc[1] + kr.rect.top - popupH - 8f * density).toInt()
+        popup.showAtLocation(this, Gravity.NO_GRAVITY, x, y)
+        themePopup = popup
+    }
+
+    private fun showSettingsPopup() {
+        settingsPopup?.dismiss()
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val currentClip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
+        if (!currentClip.isNullOrEmpty() && !clipboardHistory.contains(currentClip)) {
+            clipboardHistory.add(0, currentClip)
+        }
+
+        val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val defaultTabIds = listOf("clipboard", "saved", "sound", "size")
+        val defaultToggleIds = listOf("sound", "vibration", "autospell", "numrow")
+
+        val tabOrder = prefs.getString("settings_tab_order_v2", null)
+            ?.split(",")
+            ?.filter { it in defaultTabIds }
+            ?.toMutableList()
+            ?.takeIf { it.size == defaultTabIds.size }
+            ?: defaultTabIds.toMutableList()
+
+        val toggleOrder = prefs.getString("quick_toggle_order", null)
+            ?.split(",")
+            ?.filter { it in defaultToggleIds }
+            ?.toMutableList()
+            ?.takeIf { it.size == defaultToggleIds.size }
+            ?: defaultToggleIds.toMutableList()
+
+        val hiddenToggles = prefs.getStringSet("quick_toggle_hidden", emptySet()).orEmpty().toMutableSet()
+
+        fun saveSettingsOrder() {
+            prefs.edit()
+                .putString("settings_tab_order_v2", tabOrder.joinToString(","))
+                .putString("quick_toggle_order", toggleOrder.joinToString(","))
+                .putStringSet("quick_toggle_hidden", hiddenToggles.toSet())
+                .apply()
+        }
+
+        fun tabLabel(id: String): String = when (id) {
+            "clipboard" -> "Clipboard"
+            "saved" -> "រក្សាទុក"
+            "sound" -> "សំឡេង"
+            else -> "ទំហំ"
+        }
+
+        fun toggleLabel(id: String): String = when (id) {
+            "sound" -> "សំឡេងចុច"
+            "vibration" -> "រំញ័រពេលចុច"
+            "autospell" -> "Auto-Spell EN"
+            else -> "ជួរលេខ"
+        }
+
+        fun toggleState(id: String): Boolean = when (id) {
+            "sound" -> soundEnabled
+            "vibration" -> vibrationEnabled
+            "autospell" -> englishAutoSpell
+            else -> showNumberRow
+        }
+
+        fun flipToggle(id: String) {
+            when (id) {
+                "sound" -> {
+                    val next = !soundEnabled
+                    setSoundEnabled(next)
+                    listener?.onSoundEnabledChanged(next)
+                }
+                "vibration" -> {
+                    val next = !vibrationEnabled
+                    setVibrationEnabled(next)
+                    listener?.onVibrationEnabledChanged(next)
+                }
+                "autospell" -> {
+                    val next = !englishAutoSpell
+                    setEnglishAutoSpellEnabled(next)
+                    listener?.onEnglishAutoSpellChanged(next)
+                }
+                "numrow" -> {
+                    val next = !showNumberRow
+                    setNumberRowVisible(next)
+                    listener?.onNumberRowVisibleChanged(next)
+                }
+            }
+        }
+
+        val isDark = currentTheme == KeyboardTheme.ONEUI_DARK
+        val textMain = if (isDark) Color.WHITE else Color.parseColor("#0F172A")
+        val cardFill = if (isDark) Color.parseColor("#2C303A") else Color.parseColor("#F1F5F9")
+        val subText = if (isDark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (10 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(if (isDark) Color.parseColor("#1E2128") else Color.WHITE)
+                cornerRadius = 16f * density
+                setStroke((1 * density).toInt(), Color.parseColor(if (isDark) "#334155" else "#CBD5E1"))
+            }
+            elevation = 14f * density
+        }
+
+        var activeTabId = tabOrder.first()
+        var isEditMode = false
+
+        val topBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val tabBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val editBtn = TextView(context).apply {
+            text = "✎"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (34 * density).toInt()).apply {
+                marginStart = (4 * density).toInt()
+            }
+        }
+        val closeBtn = TextView(context).apply {
+            text = "✕"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (34 * density).toInt()).apply {
+                marginStart = (4 * density).toInt()
+            }
+            setTextColor(textMain)
+            setOnClickListener { settingsPopup?.dismiss() }
+        }
+        topBar.addView(tabBar)
+        topBar.addView(editBtn)
+        topBar.addView(closeBtn)
+
+        val quickToggleContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (6 * density).toInt()
+                bottomMargin = (4 * density).toInt()
+            }
+        }
+        val bodyContainer = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        val bodyList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        bodyContainer.addView(bodyList)
+
+        fun buildQuickToggle(id: String, marginEndPx: Int, renderAll: () -> Unit): LinearLayout {
+            val isOn = toggleState(id)
+            val pillRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, (34 * density).toInt(), 1f).apply {
+                    marginEnd = marginEndPx
+                }
+                setPadding((8 * density).toInt(), 0, (7 * density).toInt(), 0)
+                background = GradientDrawable().apply {
+                    setColor(cardFill)
+                    cornerRadius = 9f * density
+                }
+                setOnClickListener {
+                    flipToggle(id)
+                    renderAll()
+                }
+            }
+            pillRow.addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = toggleLabel(id)
+                textSize = 11f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(textMain)
+            })
+            pillRow.addView(TextView(context).apply {
+                text = if (isOn) "បើក" else "បិទ"
+                textSize = 10f
+                setTextColor(Color.WHITE)
+                setPadding((7 * density).toInt(), (2 * density).toInt(), (7 * density).toInt(), (2 * density).toInt())
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(if (isOn) "#1A73E8" else "#94A3B8"))
+                    cornerRadius = 8f * density
+                }
+            })
+            return pillRow
+        }
+
+        lateinit var renderAll: () -> Unit
+
+        fun renderQuickToggles() {
+            quickToggleContainer.removeAllViews()
+            if (isEditMode) {
+                quickToggleContainer.visibility = View.GONE
+                return
+            }
+            val visibleIds = toggleOrder.filter { !hiddenToggles.contains(it) }
+            if (visibleIds.isEmpty()) {
+                quickToggleContainer.visibility = View.GONE
+                return
+            }
+            quickToggleContainer.visibility = View.VISIBLE
+            var idx = 0
+            while (idx < visibleIds.size) {
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        if (idx > 0) topMargin = (5 * density).toInt()
+                    }
+                }
+                val firstId = visibleIds[idx]
+                val secondId = visibleIds.getOrNull(idx + 1)
+                row.addView(buildQuickToggle(firstId, (5 * density).toInt()) { renderAll() })
+                if (secondId != null) {
+                    row.addView(buildQuickToggle(secondId, 0) { renderAll() })
+                } else {
+                    row.addView(View(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, (34 * density).toInt(), 1f)
+                    })
+                }
+                quickToggleContainer.addView(row)
+                idx += 2
+            }
+        }
+
+        fun addSliderControl(
+            title: String,
+            valueLabel: String,
+            maxProgress: Int,
+            currentProgress: Int,
+            onValueChange: (Int, TextView) -> Unit
+        ) {
+            val header = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+            }
+            header.addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                text = title
+                textSize = 12.5f
+                setTextColor(textMain)
+            })
+            val valTv = TextView(context).apply {
+                text = valueLabel
+                textSize = 12f
+                setTextColor(Color.parseColor("#1A73E8"))
+            }
+            header.addView(valTv)
+            bodyList.addView(header)
+
+            bodyList.addView(SeekBar(context).apply {
+                max = maxProgress
+                progress = currentProgress.coerceIn(0, maxProgress)
+                setPadding((8 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                        if (fromUser) onValueChange(p, valTv)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                })
+            })
+        }
+
+        fun makeReorderButton(label: String, enabled: Boolean, bgHex: String, fgColor: Int, onClick: () -> Unit): TextView {
+            return TextView(context).apply {
+                text = label
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(fgColor)
+                alpha = if (enabled) 1f else 0.35f
+                isEnabled = enabled
+                setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = (4 * density).toInt() }
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(bgHex))
+                    cornerRadius = 7f * density
+                }
+                setOnClickListener { if (enabled) onClick() }
+            }
+        }
+
+        renderAll = {
+            tabBar.removeAllViews()
+            tabOrder.forEachIndexed { idx, tabId ->
+                val selected = !isEditMode && tabId == activeTabId
+                tabBar.addView(TextView(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, (34 * density).toInt(), 1f).apply {
+                        if (idx < tabOrder.size - 1) marginEnd = (4 * density).toInt()
+                    }
+                    text = tabLabel(tabId)
+                    textSize = 10.5f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                    setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
+                    setTextColor(if (selected) Color.WHITE else textMain)
+                    background = GradientDrawable().apply {
+                        setColor(if (selected) Color.parseColor("#1A73E8") else cardFill)
+                        cornerRadius = 9f * density
+                    }
+                    setOnClickListener {
+                        isEditMode = false
+                        activeTabId = tabId
+                        renderAll()
+                    }
+                })
+            }
+
+            editBtn.setTextColor(if (isEditMode) Color.WHITE else textMain)
+            editBtn.background = GradientDrawable().apply {
+                setColor(if (isEditMode) Color.parseColor("#1A73E8") else cardFill)
+                cornerRadius = 9f * density
+            }
+
+            renderQuickToggles()
+            bodyList.removeAllViews()
+
+            if (isEditMode) {
+                bodyList.addView(TextView(context).apply {
+                    text = "រៀបលំដាប់ Tab (ឆ្វេង → ស្ដាំ)"
+                    textSize = 11.5f
+                    setTextColor(subText)
+                    setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+                })
+                tabOrder.forEachIndexed { idx, id ->
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (5 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = (4 * density).toInt() }
+                        background = GradientDrawable().apply {
+                            setColor(cardFill)
+                            cornerRadius = 8f * density
+                        }
+                    }
+                    row.addView(TextView(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        text = tabLabel(id)
+                        textSize = 12.5f
+                        setTextColor(textMain)
+                    })
+                    row.addView(makeReorderButton("▲", idx > 0, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                        val tmp = tabOrder[idx - 1]
+                        tabOrder[idx - 1] = tabOrder[idx]
+                        tabOrder[idx] = tmp
+                        saveSettingsOrder()
+                        renderAll()
+                    })
+                    row.addView(makeReorderButton("▼", idx < tabOrder.size - 1, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                        val tmp = tabOrder[idx + 1]
+                        tabOrder[idx + 1] = tabOrder[idx]
+                        tabOrder[idx] = tmp
+                        saveSettingsOrder()
+                        renderAll()
+                    })
+                    bodyList.addView(row)
+                }
+
+                bodyList.addView(TextView(context).apply {
+                    text = "រៀបទីតាំង & បិទ/បើកប៊ូតុងកំណត់រហ័ស"
+                    textSize = 11.5f
+                    setTextColor(subText)
+                    setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+                })
+                toggleOrder.forEachIndexed { idx, id ->
+                    val visible = !hiddenToggles.contains(id)
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (5 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = (4 * density).toInt() }
+                        background = GradientDrawable().apply {
+                            setColor(cardFill)
+                            cornerRadius = 8f * density
+                        }
+                    }
+                    row.addView(TextView(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        text = toggleLabel(id)
+                        textSize = 12f
+                        setTextColor(textMain)
+                        alpha = if (visible) 1f else 0.55f
+                    })
+                    row.addView(makeReorderButton(
+                        if (visible) "បង្ហាញ" else "លាក់",
+                        true,
+                        if (visible) "#1A73E8" else "#94A3B8",
+                        Color.WHITE
+                    ) {
+                        if (visible) hiddenToggles.add(id) else hiddenToggles.remove(id)
+                        saveSettingsOrder()
+                        renderAll()
+                    })
+                    row.addView(makeReorderButton("▲", idx > 0, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                        val tmp = toggleOrder[idx - 1]
+                        toggleOrder[idx - 1] = toggleOrder[idx]
+                        toggleOrder[idx] = tmp
+                        saveSettingsOrder()
+                        renderAll()
+                    })
+                    row.addView(makeReorderButton("▼", idx < toggleOrder.size - 1, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                        val tmp = toggleOrder[idx + 1]
+                        toggleOrder[idx + 1] = toggleOrder[idx]
+                        toggleOrder[idx] = tmp
+                        saveSettingsOrder()
+                        renderAll()
+                    })
+                    bodyList.addView(row)
+                }
+
+                bodyList.addView(TextView(context).apply {
+                    text = "កំណត់លំដាប់ដូចដើម (Reset)"
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor("#DC2626"))
+                    setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                    setOnClickListener {
+                        tabOrder.clear()
+                        tabOrder.addAll(defaultTabIds)
+                        toggleOrder.clear()
+                        toggleOrder.addAll(defaultToggleIds)
+                        hiddenToggles.clear()
+                        saveSettingsOrder()
+                        renderAll()
+                    }
+                })
+            } else {
+                when (activeTabId) {
+                "clipboard" -> {
+                    if (clipboardHistory.isEmpty()) {
+                        bodyList.addView(TextView(context).apply {
+                            text = "មិនទាន់មានអត្ថបទក្នុង Clipboard ទេ"
+                            textSize = 13f
+                            setPadding((8 * density).toInt(), (16 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            setTextColor(subText)
+                        })
+                    } else {
+                        clipboardHistory.toList().forEach { clip ->
+                            val row = LinearLayout(context).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            }
+                            row.addView(TextView(context).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                text = clip
+                                textSize = 13.5f
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                                setTextColor(textMain)
+                                setOnClickListener {
+                                    listener?.onCommitText(clip)
+                                    settingsPopup?.dismiss()
+                                }
+                            })
+                            row.addView(TextView(context).apply {
+                                text = "លុប"
+                                textSize = 12f
+                                setTextColor(Color.parseColor("#DC2626"))
+                                setPadding((8 * density).toInt(), 0, 0, 0)
+                                setOnClickListener {
+                                    clipboardHistory.remove(clip)
+                                    renderAll()
+                                }
+                            })
+                            bodyList.addView(row)
+                        }
+                    }
+                }
+                "saved" -> {
+                    val saved = listener?.getSavedWords().orEmpty()
+                    if (saved.isEmpty()) {
+                        bodyList.addView(TextView(context).apply {
+                            text = "មិនទាន់មានពាក្យរក្សាទុកទេ"
+                            textSize = 12.5f
+                            setPadding((8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            setTextColor(subText)
+                        })
+                    } else {
+                        bodyList.addView(TextView(context).apply {
+                            text = "លុបពាក្យរក្សាទុកទាំងអស់"
+                            textSize = 12.5f
+                            setTextColor(Color.parseColor("#DC2626"))
+                            setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                            setOnClickListener {
+                                listener?.onClearSavedWords()
+                                renderAll()
+                            }
+                        })
+                        saved.forEach { w ->
+                            val row = LinearLayout(context).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding((8 * density).toInt(), (7 * density).toInt(), (8 * density).toInt(), (7 * density).toInt())
+                            }
+                            row.addView(TextView(context).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                text = w
+                                textSize = 14f
+                                setTextColor(textMain)
+                            })
+                            row.addView(TextView(context).apply {
+                                text = "លុប"
+                                textSize = 12.5f
+                                setTextColor(Color.parseColor("#DC2626"))
+                                setPadding((10 * density).toInt(), 0, 0, 0)
+                                setOnClickListener {
+                                    listener?.onDeleteSavedWord(w)
+                                    renderAll()
+                                }
+                            })
+                            bodyList.addView(row)
+                        }
+                    }
+                }
+                "sound" -> {
+                    val profiles = KeyboardSoundProfile.entries
+                    var idx = 0
+                    while (idx < profiles.size) {
+                        val row = LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                if (idx > 0) topMargin = (5 * density).toInt()
+                            }
+                        }
+                        for (col in 0..1) {
+                            val prof = profiles.getOrNull(idx + col)
+                            if (prof == null) {
+                                row.addView(View(context).apply {
+                                    layoutParams = LinearLayout.LayoutParams(0, (48 * density).toInt(), 1f)
+                                })
+                            } else {
+                                val selected = soundProfile == prof
+                                val card = LinearLayout(context).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                        if (col == 0) marginEnd = (5 * density).toInt()
+                                    }
+                                    setPadding((9 * density).toInt(), (7 * density).toInt(), (9 * density).toInt(), (7 * density).toInt())
+                                    background = GradientDrawable().apply {
+                                        setColor(if (selected) Color.parseColor("#1A73E8") else cardFill)
+                                        cornerRadius = 10f * density
+                                    }
+                                    setOnClickListener {
+                                        setSoundProfile(prof)
+                                        listener?.onSoundProfileChanged(prof)
+                                        if (!soundEnabled) {
+                                            setSoundEnabled(true)
+                                            listener?.onSoundEnabledChanged(true)
+                                        }
+                                        triggerKeyFeedback(KeyRole.CHARACTER, forcePreview = true)
+                                        renderAll()
+                                    }
+                                }
+                                val titleRow = LinearLayout(context).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                }
+                                titleRow.addView(TextView(context).apply {
+                                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                    text = prof.labelKm
+                                    textSize = 11.5f
+                                    maxLines = 1
+                                    ellipsize = TextUtils.TruncateAt.END
+                                    setTextColor(if (selected) Color.WHITE else textMain)
+                                })
+                                if (selected) {
+                                    titleRow.addView(TextView(context).apply {
+                                        text = "✓"
+                                        textSize = 11.5f
+                                        setTextColor(Color.WHITE)
+                                    })
+                                }
+                                card.addView(titleRow)
+                                card.addView(TextView(context).apply {
+                                    text = prof.descKm
+                                    textSize = 9.5f
+                                    maxLines = 1
+                                    ellipsize = TextUtils.TruncateAt.END
+                                    setTextColor(if (selected) Color.parseColor("#DBEAFE") else subText)
+                                })
+                                row.addView(card)
+                            }
+                        }
+                        bodyList.addView(row)
+                        idx += 2
+                    }
+
+                    addSliderControl(
+                        "កម្រិតសំឡេងចុច (Volume)",
+                        "${(soundVolume * 100).toInt()}%",
+                        80,
+                        ((soundVolume - 0.2f) * 100f).toInt()
+                    ) { p, labelTv ->
+                        val nextVol = (0.2f + p / 100f).coerceIn(0.2f, 1.0f)
+                        labelTv.text = "${(nextVol * 100).toInt()}%"
+                        setSoundVolume(nextVol)
+                        listener?.onSoundVolumeChanged(nextVol)
+                    }
+                }
+                else -> {
+                    addSliderControl(
+                        "កម្ពស់ក្តារចុច",
+                        "${(keyHeightScale * 100).toInt()}%",
+                        43,
+                        ((keyHeightScale - 0.82f) * 100f).toInt()
+                    ) { p, labelTv ->
+                        val nextScale = (0.82f + p / 100f).coerceIn(0.82f, 1.25f)
+                        labelTv.text = "${(nextScale * 100).toInt()}%"
+                        setKeyboardScale(nextScale)
+                        listener?.onKeyboardScaleChanged(nextScale)
+                    }
+
+                    addSliderControl(
+                        "គែមគ្រាប់ប៊ូតុង (Corner Radius)",
+                        "${keyCornerRadiusDp.toInt()}dp",
+                        18,
+                        (keyCornerRadiusDp - 2f).toInt()
+                    ) { p, labelTv ->
+                        val nextDp = (2f + p).coerceIn(2f, 20f)
+                        labelTv.text = "${nextDp.toInt()}dp"
+                        setKeyCornerRadiusDp(nextDp)
+                        listener?.onKeyCornerRadiusChanged(nextDp)
+                    }
+
+                    addSliderControl(
+                        "ទំហំអក្សរលើក្តារចុច (Text Size)",
+                        "${(keyTextScale * 100).toInt()}%",
+                        54,
+                        ((keyTextScale - 0.78f) * 100f).toInt()
+                    ) { p, labelTv ->
+                        val nextText = (0.78f + p / 100f).coerceIn(0.78f, 1.32f)
+                        labelTv.text = "${(nextText * 100).toInt()}%"
+                        setKeyTextScale(nextText)
+                        listener?.onKeyTextScaleChanged(nextText)
+                    }
+                    }
+                }
+            }
+        }
+
+        editBtn.setOnClickListener {
+            isEditMode = !isEditMode
+            renderAll()
+        }
+
+        root.addView(topBar)
+        root.addView(quickToggleContainer)
+        root.addView(bodyContainer)
+        renderAll()
+
+        val popupW = (width - paddingLeft - paddingRight - 16f * density).toInt().coerceAtLeast(240)
+        val availH = (height - suggestionBarHeightPx - paddingTop - paddingBottom - 8f * density).toInt()
+        val popupH = availH.coerceIn((235 * density).toInt(), (315 * density).toInt())
+        val popup = PopupWindow(root, popupW, popupH, false).apply {
+            isTouchable = true
+            isOutsideTouchable = true
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        popup.showAtLocation(
+            this,
+            Gravity.NO_GRAVITY,
+            loc[0] + paddingLeft + (8 * density).toInt(),
+            (loc[1] + paddingTop + suggestionBarHeightPx + 4f * density).toInt()
+        )
+        settingsPopup = popup
+    }
+}

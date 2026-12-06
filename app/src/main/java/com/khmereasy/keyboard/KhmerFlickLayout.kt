@@ -67,7 +67,7 @@ object KhmerFlickLayout {
         DualFlickKey("n7", "៧", "័"),
         DualFlickKey("n8", "៨", "៏"),
         DualFlickKey("n9", "៩", "៌"),
-        DualFlickKey("n0", "០", "៑")
+        DualFlickKey("n0", "០", "៊")
     )
 
     val englishNumberRow: List<DualFlickKey> = listOf(
@@ -377,16 +377,274 @@ object KhmerFlickLayout {
         "the", "to", "and", "you", "that", "it", "for", "is", "in", "on",
         "hello", "thanks", "good", "morning", "night", "please", "sorry", "ok", "yes", "no",
         "Khmer", "Keyboard", "Easy", "Cambodia", "Phnom Penh", "Android", "One UI",
-        "about", "all", "also", "app", "are", "back", "be", "because", "best", "but",
-        "can", "come", "day", "do", "done", "email", "english", "family", "fine", "friend",
-        "from", "get", "go", "great", "happy", "have", "help", "here", "home", "how",
-        "just", "know", "like", "love", "make", "me", "message", "more", "my", "name",
-        "need", "new", "nice", "now", "one", "open", "our", "out", "people", "phone",
-        "really", "right", "save", "see", "send", "so", "some", "soon", "start", "sure",
-        "take", "talk", "tell", "thank", "there", "they", "think", "this", "time", "today",
-        "tomorrow", "up", "use", "very", "want", "way", "we", "well", "what", "when",
-        "where", "who", "why", "will", "with", "work", "world", "would", "year", "your"
+        "about", "above", "account", "across", "act", "action", "active", "add", "address", "after",
+        "again", "against", "age", "agree", "air", "all", "allow", "almost", "alone", "already",
+        "also", "always", "amazing", "among", "amount", "animal", "another", "answer", "any", "anyone",
+        "anything", "app", "apple", "apply", "are", "area", "around", "arrive", "art", "article",
+        "ask", "at", "audio", "auto", "available", "away", "awesome", "baby", "back", "bad",
+        "bag", "balance", "ball", "bank", "base", "basic", "be", "beautiful", "because", "become",
+        "bed", "been", "before", "begin", "behind", "believe", "best", "better", "between", "big",
+        "bill", "birthday", "bit", "black", "blue", "board", "body", "book", "both", "box",
+        "boy", "break", "bring", "brother", "build", "business", "busy", "but", "button", "buy",
+        "by", "call", "camera", "can", "cannot", "car", "card", "care", "carry", "case",
+        "cat", "catch", "center", "certain", "chance", "change", "chat", "check", "child", "children",
+        "choice", "choose", "city", "class", "clean", "clear", "click", "close", "clothes", "cloud",
+        "coffee", "cold", "color", "come", "common", "company", "compare", "complete", "computer", "confirm",
+        "connect", "contact", "continue", "control", "cook", "cool", "copy", "correct", "cost", "could",
+        "country", "couple", "course", "cover", "create", "credit", "cup", "current", "custom", "cut",
+        "daily", "dance", "dark", "data", "date", "daughter", "day", "deal", "dear", "decide",
+        "deep", "default", "delete", "deliver", "design", "detail", "device", "dictionary", "different", "dinner",
+        "direct", "do", "doctor", "document", "does", "dog", "doing", "done", "door", "double",
+        "down", "download", "dream", "drink", "drive", "drop", "during", "each", "early", "earth",
+        "east", "easy", "eat", "edit", "education", "effect", "effort", "either", "else", "email",
+        "emoji", "end", "energy", "english", "enjoy", "enough", "enter", "equal", "error", "especially",
+        "even", "evening", "ever", "every", "everyone", "everything", "example", "excited", "excuse", "expect",
+        "experience", "explain", "extra", "eye", "face", "fact", "fail", "fall", "family", "famous",
+        "far", "fast", "father", "favorite", "feel", "feeling", "few", "field", "file", "fill",
+        "film", "final", "finally", "find", "fine", "finger", "finish", "fire", "first", "fish",
+        "five", "fix", "floor", "flower", "fly", "focus", "follow", "food", "foot", "forever",
+        "forget", "form", "forward", "four", "free", "fresh", "friday", "friend", "from", "front",
+        "fruit", "full", "fun", "funny", "future", "game", "garden", "general", "get", "gift",
+        "girl", "give", "glad", "glass", "go", "goal", "gold", "gone", "goodbye", "government",
+        "great", "green", "group", "grow", "guess", "guide", "guy", "habit", "hair", "half",
+        "hand", "handle", "happen", "happy", "hard", "have", "he", "head", "health", "hear",
+        "heart", "heat", "heavy", "help", "her", "here", "hey", "hi", "high", "him",
+        "history", "hit", "hold", "holiday", "home", "honest", "hope", "hospital", "hot", "hotel",
+        "hour", "house", "how", "however", "huge", "human", "hundred", "hungry", "hurry", "hurt",
+        "idea", "if", "image", "imagine", "important", "improve", "include", "indeed", "info", "information",
+        "input", "inside", "install", "instead", "interest", "internet", "into", "invite", "issue", "item",
+        "its", "job", "join", "journey", "joy", "just", "keep", "key", "keyboard", "kid",
+        "kind", "king", "kitchen", "know", "knowledge", "language", "large", "last", "late", "later",
+        "laugh", "learn", "least", "leave", "left", "less", "lesson", "let", "letter", "level",
+        "life", "light", "like", "line", "link", "list", "listen", "little", "live", "local",
+        "location", "long", "look", "lose", "loss", "lot", "loud", "love", "low", "luck",
+        "lucky", "lunch", "machine", "magazine", "magic", "mail", "main", "make", "man", "manage",
+        "many", "map", "mark", "market", "marry", "match", "matter", "may", "maybe", "me",
+        "meal", "mean", "meaning", "media", "medical", "meet", "meeting", "member", "memory", "mention",
+        "menu", "message", "middle", "might", "mile", "milk", "million", "mind", "minute", "miss",
+        "mistake", "mobile", "mode", "model", "modern", "mom", "moment", "monday", "money", "month",
+        "more", "most", "mother", "mountain", "mouse", "mouth", "move", "movie", "much", "music",
+        "must", "my", "myself", "name", "nation", "nature", "near", "nearly", "necessary", "need",
+        "network", "never", "new", "news", "next", "nice", "nine", "no", "nobody", "noise",
+        "none", "normal", "north", "not", "note", "nothing", "notice", "now", "number", "nurse",
+        "object", "ocean", "of", "off", "offer", "office", "often", "oil", "okay", "old",
+        "on", "once", "one", "online", "only", "open", "opinion", "option", "or", "orange",
+        "order", "other", "our", "out", "outside", "over", "own", "owner", "page", "pain",
+        "paint", "pair", "paper", "parent", "park", "part", "partner", "party", "pass", "past",
+        "path", "pay", "payment", "peace", "pen", "people", "per", "percent", "perfect", "perhaps",
+        "period", "person", "personal", "phone", "photo", "pick", "picture", "piece", "place", "plan",
+        "plane", "plant", "play", "player", "plus", "point", "police", "policy", "poor", "popular",
+        "position", "possible", "post", "power", "practice", "prepare", "present", "pretty", "price", "print",
+        "private", "probably", "problem", "process", "produce", "product", "program", "project", "promise", "protect",
+        "proud", "provide", "public", "pull", "push", "put", "quality", "question", "quick", "quickly",
+        "quiet", "quite", "radio", "rain", "raise", "range", "rate", "rather", "reach", "read",
+        "ready", "real", "reality", "realize", "really", "reason", "receive", "recent", "record", "red",
+        "reduce", "reflect", "region", "relate", "relax", "release", "remain", "remember", "remove", "repair",
+        "repeat", "reply", "report", "request", "require", "research", "reset", "resource", "respect", "respond",
+        "response", "rest", "result", "return", "review", "rice", "rich", "ride", "right", "ring",
+        "rise", "river", "road", "rock", "role", "room", "round", "route", "rule", "run",
+        "safe", "safety", "same", "sample", "saturday", "save", "say", "scale", "school", "science",
+        "screen", "search", "season", "seat", "second", "secret", "section", "security", "see", "seem",
+        "select", "self", "sell", "send", "sense", "sentence", "serious", "serve", "service", "set",
+        "setting", "settings", "seven", "several", "shake", "shape", "share", "she", "shine", "shirt",
+        "shoe", "shop", "short", "should", "shoulder", "show", "shut", "side", "sign", "signal",
+        "silent", "simple", "simply", "since", "sing", "single", "sister", "sit", "site", "situation",
+        "six", "size", "skill", "skin", "sky", "sleep", "slide", "slow", "small", "smart",
+        "smile", "smoke", "smooth", "snow", "so", "social", "soft", "software", "solution", "solve",
+        "some", "someone", "something", "sometimes", "son", "song", "soon", "sorry", "sort", "sound",
+        "source", "south", "space", "speak", "special", "specific", "speech", "speed", "spell", "spend",
+        "sport", "spot", "spring", "square", "staff", "stage", "stand", "standard", "star", "start",
+        "state", "station", "stay", "step", "stick", "still", "stock", "stop", "store", "story",
+        "straight", "strange", "street", "strong", "student", "study", "stuff", "style", "subject", "success",
+        "such", "sudden", "sugar", "suggest", "summer", "sun", "sunday", "super", "support", "sure",
+        "surface", "surprise", "sweet", "swim", "switch", "system", "table", "take", "talk", "tall",
+        "tap", "task", "taste", "tea", "teach", "teacher", "team", "technology", "tell", "ten",
+        "term", "test", "text", "than", "thank", "thanks", "their", "them", "theme", "then",
+        "there", "these", "they", "thing", "think", "third", "this", "those", "though", "thought",
+        "thousand", "three", "through", "throw", "thursday", "ticket", "time", "tired", "title", "today",
+        "together", "tomorrow", "tone", "tonight", "too", "tool", "top", "topic", "total", "touch",
+        "town", "track", "trade", "train", "training", "travel", "tree", "trip", "trouble", "true",
+        "trust", "truth", "try", "tuesday", "turn", "twelve", "twenty", "twice", "two", "type",
+        "under", "understand", "unit", "until", "up", "update", "upload", "upon", "us", "use",
+        "useful", "user", "usually", "vacation", "value", "various", "version", "very", "video", "view",
+        "village", "visit", "voice", "volume", "wait", "wake", "walk", "wall", "want", "war",
+        "warm", "wash", "watch", "water", "way", "we", "wear", "weather", "web", "website",
+        "wednesday", "week", "weekend", "welcome", "well", "west", "what", "whatever", "when", "where",
+        "whether", "which", "while", "white", "who", "whole", "whom", "whose", "why", "wide",
+        "wife", "will", "win", "wind", "window", "winter", "wish", "with", "within", "without",
+        "woman", "wonder", "wonderful", "word", "work", "worker", "world", "worry", "worth", "would",
+        "write", "writer", "wrong", "year", "yellow", "yesterday", "yet", "young", "your", "yourself",
+        "zero", "zone", "i'm", "you're", "don't", "can't", "won't", "it's", "that's", "we're"
     )
+
+    private val englishCommonTypos: Map<String, String> = mapOf(
+        "teh" to "the",
+        "hte" to "the",
+        "adn" to "and",
+        "nad" to "and",
+        "taht" to "that",
+        "tath" to "that",
+        "waht" to "what",
+        "hwat" to "what",
+        "wht" to "what",
+        "wehn" to "when",
+        "whre" to "where",
+        "yuo" to "you",
+        "youre" to "you're",
+        "im" to "I'm",
+        "dont" to "don't",
+        "cant" to "can't",
+        "wont" to "won't",
+        "didnt" to "didn't",
+        "doesnt" to "doesn't",
+        "isnt" to "isn't",
+        "arent" to "aren't",
+        "havent" to "haven't",
+        "hasnt" to "hasn't",
+        "wouldnt" to "wouldn't",
+        "couldnt" to "couldn't",
+        "shouldnt" to "shouldn't",
+        "helo" to "hello",
+        "hllo" to "hello",
+        "helllo" to "hello",
+        "thx" to "thanks",
+        "thnks" to "thanks",
+        "thanx" to "thanks",
+        "thnak" to "thank",
+        "plz" to "please",
+        "pls" to "please",
+        "plese" to "please",
+        "pleas" to "please",
+        "sory" to "sorry",
+        "sorrry" to "sorry",
+        "godd" to "good",
+        "goood" to "good",
+        "mornig" to "morning",
+        "mroning" to "morning",
+        "nigth" to "night",
+        "tomorow" to "tomorrow",
+        "tommorow" to "tomorrow",
+        "becuase" to "because",
+        "becasue" to "because",
+        "beacuse" to "because",
+        "realy" to "really",
+        "relly" to "really",
+        "freind" to "friend",
+        "frend" to "friend",
+        "famly" to "family",
+        "famliy" to "family",
+        "mesage" to "message",
+        "messge" to "message",
+        "keybord" to "keyboard",
+        "keybaord" to "keyboard",
+        "khmre" to "Khmer",
+        "recieve" to "receive",
+        "beleive" to "believe",
+        "seperate" to "separate",
+        "definately" to "definitely",
+        "untill" to "until",
+        "wich" to "which",
+        "whcih" to "which",
+        "wiht" to "with",
+        "wtih" to "with",
+        "frmo" to "from",
+        "form" to "from",
+        "jsut" to "just",
+        "konw" to "know",
+        "knwo" to "know",
+        "liek" to "like",
+        "lvoe" to "love",
+        "maek" to "make",
+        "tiem" to "time",
+        "todya" to "today",
+        "wnat" to "want",
+        "writting" to "writing",
+        "langauge" to "language",
+        "englsih" to "english"
+    )
+
+    private val englishWordSet: Set<String> by lazy {
+        englishDictionary.map { it.lowercase() }.toHashSet()
+    }
+
+    private fun matchCase(typed: String, replacement: String): String {
+        if (typed.isEmpty() || replacement.isEmpty()) return replacement
+        if (replacement.any { it in 'A'..'Z' }) return replacement
+        if (typed.all { !it.isLetter() || it.isUpperCase() } && typed.any { it.isLetter() }) {
+            return replacement.uppercase()
+        }
+        if (typed[0].isUpperCase()) {
+            return replacement[0].uppercaseChar() + replacement.substring(1)
+        }
+        return replacement
+    }
+
+    private fun damerauLevenshtein(a: String, b: String, maxDist: Int = 2): Int {
+        val m = a.length
+        val n = b.length
+        if (kotlin.math.abs(m - n) > maxDist) return maxDist + 1
+        val dp = Array(m + 1) { IntArray(n + 1) }
+        for (i in 0..m) dp[i][0] = i
+        for (j in 0..n) dp[0][j] = j
+        for (i in 1..m) {
+            var rowMin = Int.MAX_VALUE
+            for (j in 1..n) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                var best = minOf(
+                    dp[i - 1][j] + 1,
+                    dp[i][j - 1] + 1,
+                    dp[i - 1][j - 1] + cost
+                )
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    best = minOf(best, dp[i - 2][j - 2] + 1)
+                }
+                dp[i][j] = best
+                if (best < rowMin) rowMin = best
+            }
+            if (rowMin > maxDist) return maxDist + 1
+        }
+        return dp[m][n]
+    }
+
+    fun autoCorrectEnglishWord(
+        word: String,
+        customWords: Set<String> = emptySet(),
+        wordFreq: Map<String, Int> = emptyMap()
+    ): String? {
+        if (word.length < 2) return null
+        val lower = word.lowercase()
+        if (customWords.any { it.equals(word, ignoreCase = true) }) return null
+        if (englishWordSet.contains(lower)) return null
+
+        englishCommonTypos[lower]?.let { typoFix ->
+            return if (typoFix == "I'm" || typoFix == "Khmer") typoFix else matchCase(word, typoFix)
+        }
+
+        val freqEn = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
+        val pool = (customWords.filter { it.any { c -> c in 'a'..'z' || c in 'A'..'Z' } } + freqEn + englishDictionary).distinct()
+        val maxD = if (lower.length <= 4) 1 else 2
+
+        var bestWord: String? = null
+        var bestDist = maxD + 1
+        var bestScore = Int.MIN_VALUE
+
+        for (cand in pool) {
+            val cLower = cand.lowercase()
+            if (cLower == lower) continue
+            val d = damerauLevenshtein(lower, cLower, maxD)
+            if (d <= maxD) {
+                val sameStart = if (cLower.firstOrNull() == lower.firstOrNull()) 25 else 0
+                val freqBonus = wordFreq[cand] ?: 0
+                val score = sameStart + freqBonus - d * 40
+                if (d < bestDist || (d == bestDist && score > bestScore)) {
+                    bestDist = d
+                    bestScore = score
+                    bestWord = cand
+                }
+            }
+        }
+        return bestWord?.let { matchCase(word, it) }
+    }
 
     fun suggestWords(
         prefix: String,
@@ -408,11 +666,26 @@ object KhmerFlickLayout {
         }
 
         if (mode == KeyboardMode.ENGLISH) {
+            val lower = prefix.lowercase()
             val freqKeys = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
             val pool = (customWords.toList() + freqKeys + englishDictionary).distinct()
-            val prefixMatches = pool.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) }
-            if (prefixMatches.isNotEmpty()) return rank(prefixMatches)
-            return rank(pool.filter { it.contains(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) })
+            val out = mutableListOf<String>()
+            englishCommonTypos[lower]?.let { out.add(matchCase(prefix, it)) }
+            val prefixMatches = rank(pool.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) })
+            out.addAll(prefixMatches)
+            if (out.size < 4 && prefix.length >= 2) {
+                val maxD = if (prefix.length <= 4) 1 else 2
+                val fuzzy = pool
+                    .filter { !it.equals(prefix, ignoreCase = true) }
+                    .mapNotNull { w ->
+                        val d = damerauLevenshtein(lower, w.lowercase(), maxD)
+                        if (d <= maxD) w to d else null
+                    }
+                    .sortedWith(compareBy<Pair<String, Int>> { it.second }.thenByDescending { wordFreq[it.first] ?: 0 })
+                    .map { matchCase(prefix, it.first) }
+                out.addAll(fuzzy)
+            }
+            return out.distinct().take(4)
         }
 
         val freqKhKeys = wordFreq.keys.filter { k -> k.none { it in 'a'..'z' || it in 'A'..'Z' } }
