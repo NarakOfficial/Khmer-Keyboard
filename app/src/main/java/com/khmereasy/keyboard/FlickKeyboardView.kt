@@ -292,12 +292,12 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
     private val suggestionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
-        textSize = 13.5f * density
+        textSize = 15f * this@FlickKeyboardView.density
         textAlign = Paint.Align.CENTER
     }
-    private val sugTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val sugTextPaint = TextPaint(suggestionPaint).apply {
         color = Color.BLACK
-        textSize = 13.5f * density
+        textSize = 15f * this@FlickKeyboardView.density
         textAlign = Paint.Align.CENTER
     }
     private val sugDividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -947,32 +947,58 @@ class FlickKeyboardView @JvmOverloads constructor(
             topInset + suggestionBarHeightPx - 4f * density
         )
 
-        val sugStart = contentLeft + settingsW + 6f * density
+        val sugStart = contentLeft + settingsW + 8f * density
         val sugUsableW = (contentRight - sugStart).coerceAtLeast(1f)
         if (suggestions.isNotEmpty()) {
+            sugTextPaint.textSize = suggestionPaint.textSize
             val gap = 3f * density
-            val availW = (sugUsableW - gap * (suggestions.size - 1)).coerceAtLeast(suggestions.size * 24f)
-            val weights = suggestions.map { w ->
-                (sugTextPaint.measureText(w) + 14f * density).coerceIn(48f * density, 145f * density)
-            }
-            val weightSum = weights.sum().coerceAtLeast(1f)
-            var curX = sugStart
-            suggestions.forEachIndexed { idx, word ->
-                val slotW = if (idx == suggestions.lastIndex) {
-                    (contentRight - curX).coerceAtLeast(24f * density)
-                } else {
-                    (availW * (weights[idx] / weightSum)).coerceAtLeast(24f * density)
+            val chipPad = 18f * density
+            val minChipW = 48f * density
+            val chosen = mutableListOf<Pair<String, Float>>()
+            var usedW = 0f
+
+            for (word in suggestions) {
+                val naturalW = (sugTextPaint.measureText(word) + chipPad).coerceAtLeast(minChipW)
+                if (chosen.isEmpty()) {
+                    if (naturalW >= sugUsableW * 0.68f) {
+                        chosen.add(word to sugUsableW)
+                        break
+                    }
+                    chosen.add(word to naturalW)
+                    usedW = naturalW
+                } else if (usedW + gap + naturalW <= sugUsableW) {
+                    chosen.add(word to naturalW)
+                    usedW += gap + naturalW
                 }
-                val rightX = (curX + slotW).coerceAtMost(contentRight)
-                suggestionRects.add(
-                    word to RectF(
-                        curX,
-                        topInset + 2f * density,
-                        rightX,
-                        topInset + suggestionBarHeightPx - 2f * density
+            }
+
+            if (chosen.isNotEmpty()) {
+                val totalGap = gap * (chosen.size - 1)
+                val availW = (sugUsableW - totalGap).coerceAtLeast(1f)
+                val chosenSum = chosen.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(1f)
+                val scale = if (chosen.size == 1 && chosenSum >= availW * 0.68f) {
+                    availW / chosenSum
+                } else {
+                    (availW / chosenSum).coerceAtLeast(1f)
+                }
+                var curX = sugStart
+                chosen.forEachIndexed { idx, (word, w) ->
+                    val slotW = if (idx == chosen.lastIndex) {
+                        (contentRight - curX).coerceAtLeast(1f)
+                    } else {
+                        (w * scale).coerceAtLeast(minChipW)
+                    }
+                    val rightX = (curX + slotW).coerceAtMost(contentRight)
+                    suggestionRects.add(
+                        word to RectF(
+                            curX,
+                            topInset + 2f * density,
+                            rightX,
+                            topInset + suggestionBarHeightPx - 2f * density
+                        )
                     )
-                )
-                curX = rightX + gap
+                    curX = rightX + gap
+                }
             }
         }
 
@@ -1114,6 +1140,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         val settingsY = settingsBtnRect.centerY() - (suggestionPaint.descent() + suggestionPaint.ascent()) / 2f
         canvas.drawText("⚙", settingsBtnRect.centerX(), settingsY, suggestionPaint)
 
+        sugTextPaint.textSize = suggestionPaint.textSize
         sugTextPaint.color = suggestionPaint.color
         suggestionRects.forEachIndexed { idx, (word, rect) ->
             if (idx > 0) {
