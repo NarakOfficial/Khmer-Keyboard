@@ -25,6 +25,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     override fun onCreate() {
         super.onCreate()
+        KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         customWords.addAll(prefs.getStringSet("custom_words", emptySet()).orEmpty())
         prefs.getStringSet("word_freq_v1", emptySet()).orEmpty().forEach { entry ->
@@ -95,6 +96,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val showNumbers = prefs.getBoolean("show_number_row", true)
         val view = FlickKeyboardView(this)
         view.setTheme(savedTheme)
+        view.reloadCustomBackgroundIfNeeded()
         view.setKeyboardScale(savedScale)
         view.setKeyCornerRadiusDp(cornerDp)
         view.setKeyTextScale(textScale)
@@ -129,8 +131,9 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         window?.window?.let { win ->
             WindowCompat.setDecorFitsSystemWindows(win, true)
             WindowCompat.getInsetsController(win, win.decorView).isAppearanceLightNavigationBars =
-                (theme != KeyboardTheme.ONEUI_DARK && theme != KeyboardTheme.DEEP_DARK)
+                (theme != KeyboardTheme.ONEUI_DARK && theme != KeyboardTheme.DEEP_DARK && theme != KeyboardTheme.CUSTOM)
             val bgColor = when (theme) {
+                KeyboardTheme.CUSTOM -> Color.parseColor("#0B1020")
                 KeyboardTheme.DEEP_DARK -> Color.parseColor("#000000")
                 KeyboardTheme.ONEUI_DARK -> Color.parseColor("#17191E")
                 else -> Color.parseColor("#E4ECF7")
@@ -215,6 +218,8 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         super.onStartInputView(info, restarting)
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         val savedTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        keyboardView?.setTheme(savedTheme)
+        keyboardView?.reloadCustomBackgroundIfNeeded()
         keyboardView?.setKeyCornerRadiusDp(prefs.getFloat("key_corner_dp", 11f))
         keyboardView?.setKeyTextScale(prefs.getFloat("key_text_scale", 1.0f))
         keyboardView?.setZeroSpaceEnabled(prefs.getBoolean("enable_zero_space", false))

@@ -1,5 +1,10 @@
 package com.khmereasy.keyboard
 
+import android.content.Context
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.util.zip.GZIPInputStream
+
 enum class KeyboardMode {
     KHMER, ENGLISH, SYMBOLS, EMOJI
 }
@@ -7,12 +12,14 @@ enum class KeyboardMode {
 enum class KeyboardTheme(val id: String, val labelKm: String, val swatchHex: String, val borderHex: String) {
     ONEUI_WHITE("oneui-blue", "ពណ៌ស", "#FFFFFF", "#CBD5E1"),
     ONEUI_DARK("oneui-dark", "ពណ៌ខ្មៅ", "#111827", "#475569"),
-    DEEP_DARK("deep-dark", "Deep Dark", "#000000", "#334155");
+    DEEP_DARK("deep-dark", "Deep Dark", "#000000", "#334155"),
+    CUSTOM("custom", "ផ្ទាល់ខ្លួន (រូបភាព)", "#6366F1", "#A5B4FC");
 
     companion object {
         fun fromId(id: String?): KeyboardTheme = when (id) {
             "oneui-dark" -> ONEUI_DARK
             "deep-dark" -> DEEP_DARK
+            "custom" -> CUSTOM
             else -> ONEUI_WHITE
         }
     }
@@ -334,7 +341,7 @@ object KhmerFlickLayout {
                 "🗼", "🏰", "🏯", "🏟️", "🎡", "🎢", "🎠", "⛲", "⛱️", "🏖️",
                 "🏝️", "🏜️", "🌋", "⛰️", "🏔️", "🗻", "🏕️", "⛺", "🛖", "🏠",
                 "🏡", "🏘️", "🏚️", "🏗️", "🏭", "🏢", "🏬", "🏣", "🏤", "🏥",
-                "������", "🏨", "🏪", "🏫", "🏩", "💒", "🏛️", "⛪", "🕌", "🛕",
+                "🏦", "🏨", "🏪", "🏫", "🏩", "💒", "🏛️", "⛪", "🕌", "🛕",
                 "🕍", "⛩️", "🕋", "🌃", "🏙️", "🌄", "🌅", "🌆", "🌇", "🌉",
                 "♨️", "🌌", "🌍", "🌎", "🌏", "🌐", "🧭"
             )
@@ -661,6 +668,121 @@ object KhmerFlickLayout {
         englishDictionary.map { it.lowercase() }.toHashSet()
     }
 
+    @Volatile
+    private var fullDictReady: Boolean = false
+
+    @Volatile
+    private var fullDictLoading: Boolean = false
+
+    @Volatile
+    private var fullEnglishWords: List<String> = emptyList()
+
+    @Volatile
+    private var fullEnglishWordsLower: List<String> = emptyList()
+
+    @Volatile
+    private var fullEnglishSet: Set<String> = emptySet()
+
+    @Volatile
+    private var fullEnglishBuckets: Map<Int, List<String>> = emptyMap()
+
+    fun getFullEnglishWordCount(): Int =
+        if (fullDictReady) fullEnglishWords.size else englishDictionary.size
+
+    fun ensureFullEnglishDictionaryLoaded(context: Context) {
+        if (fullDictReady || fullDictLoading) return
+        fullDictLoading = true
+        val appCtx = context.applicationContext
+        Thread {
+            try {
+                val rawList = ArrayList<String>(130000)
+                appCtx.assets.open("en_us_dict.gz").use { rawIn ->
+                    GZIPInputStream(rawIn).use { gzIn ->
+                        BufferedReader(InputStreamReader(gzIn, Charsets.UTF_8)).use { reader ->
+                            var line = reader.readLine()
+                            while (line != null) {
+                                val w = line.trim()
+                                if (w.isNotEmpty()) {
+                                    rawList.add(w)
+                                }
+                                line = reader.readLine()
+                            }
+                        }
+                    }
+                }
+                val sortedPairs = rawList
+                    .map { it to it.lowercase() }
+                    .sortedBy { it.second }
+                val words = ArrayList<String>(sortedPairs.size)
+                val lowers = ArrayList<String>(sortedPairs.size)
+                val wordSet = HashSet<String>(sortedPairs.size * 4 / 3 + 16)
+                val buckets = HashMap<Int, ArrayList<String>>(6144)
+
+                for ((orig, low) in sortedPairs) {
+                    words.add(orig)
+                    lowers.add(low)
+                    wordSet.add(low)
+                    if (low.length in 2..24) {
+                        val key = (low.length shl 8) or (low[0].code and 0xFF)
+                        var b = buckets[key]
+                        if (b == null) {
+                            b = ArrayList(8)
+                            buckets[key] = b
+                        }
+                        b.add(orig)
+                    }
+                }
+
+                fullEnglishWords = words
+                fullEnglishWordsLower = lowers
+                fullEnglishSet = wordSet
+                fullEnglishBuckets = buckets
+                fullDictReady = true
+            } catch (_: Throwable) {
+            } finally {
+                fullDictLoading = false
+            }
+        }.apply {
+            isDaemon = true
+            name = "EnDictLoader"
+        }.start()
+    }
+
+    private fun binarySearchPrefix(sortedLower: List<String>, prefix: String): Int {
+        var lo = 0
+        var hi = sortedLower.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (sortedLower[mid] < prefix) {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        return lo
+    }
+
+    private fun collectFullDictFuzzyCandidates(lower: String, maxDist: Int): List<String> {
+        if (!fullDictReady || lower.length < 2) return emptyList()
+        val buckets = fullEnglishBuckets
+        val results = ArrayList<String>(128)
+        val chars = ArrayList<Char>(2)
+        chars.add(lower[0])
+        if (lower[1] != lower[0]) chars.add(lower[1])
+        val minLen = (lower.length - maxDist).coerceAtLeast(2)
+        val maxLen = (lower.length + maxDist).coerceAtMost(24)
+        for (len in minLen..maxLen) {
+            for (ch in chars) {
+                val list = buckets[(len shl 8) or (ch.code and 0xFF)] ?: continue
+                for (w in list) {
+                    results.add(w)
+                    if (results.size >= 900) return results
+                }
+            }
+        }
+        return results
+    }
+
     private fun matchCase(typed: String, replacement: String): String {
         if (typed.isEmpty() || replacement.isEmpty()) return replacement
         if (replacement.any { it in 'A'..'Z' }) return replacement
@@ -708,15 +830,23 @@ object KhmerFlickLayout {
         if (word.length < 2) return null
         val lower = word.lowercase()
         if (customWords.any { it.equals(word, ignoreCase = true) }) return null
-        if (englishWordSet.contains(lower)) return null
+        if (englishWordSet.contains(lower) || fullEnglishSet.contains(lower)) return null
 
         englishCommonTypos[lower]?.let { typoFix ->
             return if (typoFix == "I'm" || typoFix == "Khmer") typoFix else matchCase(word, typoFix)
         }
 
         val freqEn = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
-        val pool = (customWords.filter { it.any { c -> c in 'a'..'z' || c in 'A'..'Z' } } + freqEn + englishDictionary).distinct()
         val maxD = if (lower.length <= 4) 1 else 2
+        val extraFull = collectFullDictFuzzyCandidates(lower, maxD)
+        val seen = HashSet<String>(englishDictionary.size + extraFull.size + 32)
+        val pool = ArrayList<String>(englishDictionary.size + extraFull.size + 32)
+        for (w in customWords) {
+            if (w.any { c -> c in 'a'..'z' || c in 'A'..'Z' } && seen.add(w)) pool.add(w)
+        }
+        for (w in freqEn) if (seen.add(w)) pool.add(w)
+        for (w in englishDictionary) if (seen.add(w)) pool.add(w)
+        for (w in extraFull) if (seen.add(w)) pool.add(w)
 
         var bestWord: String? = null
         var bestDist = maxD + 1
@@ -728,8 +858,9 @@ object KhmerFlickLayout {
             val d = damerauLevenshtein(lower, cLower, maxD)
             if (d <= maxD) {
                 val sameStart = if (cLower.firstOrNull() == lower.firstOrNull()) 25 else 0
+                val curatedBonus = if (englishWordSet.contains(cLower)) 12 else 0
                 val freqBonus = wordFreq[cand] ?: 0
-                val score = sameStart + freqBonus - d * 40
+                val score = sameStart + curatedBonus + freqBonus - d * 40
                 if (d < bestDist || (d == bestDist && score > bestScore)) {
                     bestDist = d
                     bestScore = score
@@ -766,19 +897,55 @@ object KhmerFlickLayout {
             val pool = (customWords.toList() + freqKeys + englishDictionary).distinct()
             val out = mutableListOf<String>()
             englishCommonTypos[lower]?.let { out.add(matchCase(prefix, it)) }
-            val prefixMatches = rank(pool.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) })
-            out.addAll(prefixMatches)
+            val curatedPrefix = rank(pool.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) })
+            out.addAll(curatedPrefix)
+
+            if (out.size < 4 && fullDictReady) {
+                val words = fullEnglishWords
+                val lowers = fullEnglishWordsLower
+                val startIdx = binarySearchPrefix(lowers, lower)
+                val fullMatches = ArrayList<String>(16)
+                var scanned = 0
+                var i = startIdx
+                while (i < lowers.size && scanned < 350) {
+                    val lowWord = lowers[i]
+                    if (!lowWord.startsWith(lower)) break
+                    scanned++
+                    if (lowWord != lower && !lowWord.contains(' ') && lowWord.length <= 18) {
+                        fullMatches.add(words[i])
+                    }
+                    i++
+                }
+                val sortedFull = fullMatches.sortedWith(compareBy<String> { it.length }.thenBy { it.lowercase() })
+                for (cand in sortedFull) {
+                    if (out.none { it.equals(cand, ignoreCase = true) }) {
+                        out.add(cand)
+                        if (out.size >= 4) break
+                    }
+                }
+            }
+
             if (out.size < 4 && prefix.length >= 2) {
                 val maxD = if (prefix.length <= 4) 1 else 2
-                val fuzzy = pool
+                val fuzzyPool = (pool + collectFullDictFuzzyCandidates(lower, maxD)).distinct()
+                val fuzzy = fuzzyPool
                     .filter { !it.equals(prefix, ignoreCase = true) }
                     .mapNotNull { w ->
                         val d = damerauLevenshtein(lower, w.lowercase(), maxD)
                         if (d <= maxD) w to d else null
                     }
-                    .sortedWith(compareBy<Pair<String, Int>> { it.second }.thenByDescending { wordFreq[it.first] ?: 0 })
+                    .sortedWith(
+                        compareBy<Pair<String, Int>> { it.second }
+                            .thenByDescending { wordFreq[it.first] ?: 0 }
+                            .thenByDescending { if (englishWordSet.contains(it.first.lowercase())) 1 else 0 }
+                    )
                     .map { matchCase(prefix, it.first) }
-                out.addAll(fuzzy)
+                for (cand in fuzzy) {
+                    if (out.none { it.equals(cand, ignoreCase = true) }) {
+                        out.add(cand)
+                        if (out.size >= 4) break
+                    }
+                }
             }
             return out.distinct().take(4)
         }

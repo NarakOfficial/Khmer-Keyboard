@@ -3,10 +3,16 @@ package com.khmereasy.keyboard
 import android.animation.ValueAnimator
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
@@ -263,6 +269,20 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var isDarkSurfaceTheme: Boolean = false
     private var accentPrimaryColor: Int = Color.parseColor("#1A73E8")
     private var flickAccentTextColor: Int = Color.parseColor("#1D4ED8")
+    private var customBgBitmap: Bitmap? = null
+    private var customBgLoadedAt: Long = -1L
+    private var customBgKeyAlpha: Float = 0.28f
+    private val customBgSrcRect = Rect()
+    private val customBgDstRect = RectF()
+    private val customFallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val customScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(52, 0, 0, 0)
+    }
+    private val customKeyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+        color = Color.argb(64, 255, 255, 255)
+    }
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -331,9 +351,71 @@ class FlickKeyboardView @JvmOverloads constructor(
         mode == KeyboardMode.ENGLISH ||
             ((mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) && previousLang == KeyboardMode.ENGLISH)
 
+    private fun hasCustomBackgroundFile(): Boolean =
+        File(context.filesDir, "custom_kb_bg.jpg").exists()
+
+    private fun launchCustomBgPicker() {
+        try {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra("pick_custom_bg", true)
+            }
+            context.startActivity(intent)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun setCustomKeyOpacity(alphaRatio: Float) {
+        customBgKeyAlpha = alphaRatio.coerceIn(0.08f, 0.68f)
+        if (currentTheme == KeyboardTheme.CUSTOM) {
+            setTheme(KeyboardTheme.CUSTOM)
+        } else {
+            invalidate()
+        }
+    }
+
+    fun reloadCustomBackgroundIfNeeded(force: Boolean = false) {
+        val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val savedAlpha = prefs.getFloat("custom_bg_key_alpha", 0.28f).coerceIn(0.08f, 0.68f)
+        val alphaChanged = abs(savedAlpha - customBgKeyAlpha) > 0.005f
+        customBgKeyAlpha = savedAlpha
+        if (alphaChanged && currentTheme == KeyboardTheme.CUSTOM) {
+            setTheme(KeyboardTheme.CUSTOM)
+        }
+        val updatedAt = prefs.getLong("custom_bg_updated_at", 0L)
+        val bgFile = File(context.filesDir, "custom_kb_bg.jpg")
+        if (!bgFile.exists()) {
+            if (customBgBitmap != null) {
+                customBgBitmap = null
+            }
+            customBgLoadedAt = updatedAt
+            invalidate()
+            return
+        }
+        if (force || updatedAt != customBgLoadedAt || customBgBitmap == null) {
+            try {
+                val decoded = BitmapFactory.decodeFile(bgFile.absolutePath)
+                if (decoded != null) {
+                    customBgBitmap = decoded
+                    customBgLoadedAt = updatedAt
+                    invalidate()
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     fun setTheme(theme: KeyboardTheme) {
         currentTheme = theme
         invalidatePreviewBgCache()
+        if (theme != KeyboardTheme.CUSTOM) {
+            topCharPaint.clearShadowLayer()
+            bottomCharPaint.clearShadowLayer()
+            enterTextPaint.clearShadowLayer()
+            suggestionPaint.clearShadowLayer()
+            sugTextPaint.clearShadowLayer()
+            emptyHintPaint.clearShadowLayer()
+        }
         when (theme) {
             KeyboardTheme.ONEUI_WHITE -> {
                 isDarkSurfaceTheme = false
@@ -394,6 +476,37 @@ class FlickKeyboardView @JvmOverloads constructor(
                 sugDividerPaint.color = Color.parseColor("#1E293B")
                 scrollThumbPaint.color = Color.parseColor("#475569")
                 emptyHintPaint.color = Color.parseColor("#64748B")
+            }
+            KeyboardTheme.CUSTOM -> {
+                isDarkSurfaceTheme = true
+                val ka = (customBgKeyAlpha.coerceIn(0.08f, 0.68f) * 255f).toInt().coerceIn(20, 175)
+                val actA = (ka * 1.18f).toInt().coerceIn(28, 195)
+                val barA = (ka * 0.72f).toInt().coerceIn(18, 140)
+                bgPaint.color = Color.parseColor("#0B1020")
+                keyPaint.color = Color.argb(ka, 15, 23, 42)
+                keyShadowPaint.color = Color.TRANSPARENT
+                keyPressedPaint.color = Color.argb((ka + 65).coerceAtMost(215), 99, 102, 241)
+                keyFlickPaint.color = Color.argb((ka + 85).coerceAtMost(230), 79, 70, 229)
+                actionKeyPaint.color = Color.argb(actA, 15, 23, 42)
+                enterKeyPaint.color = Color.argb(215, 79, 70, 229)
+                toolbarPaint.color = Color.argb(barA, 10, 15, 28)
+                accentPrimaryColor = Color.parseColor("#6366F1")
+                flickAccentTextColor = Color.parseColor("#C7D2FE")
+                topCharPaint.color = Color.WHITE
+                bottomCharPaint.color = Color.parseColor("#E0E7FF")
+                suggestionPaint.color = Color.WHITE
+                sugTextPaint.color = Color.WHITE
+                sugDividerPaint.color = Color.argb(72, 255, 255, 255)
+                scrollThumbPaint.color = Color.argb(150, 255, 255, 255)
+                emptyHintPaint.color = Color.parseColor("#E2E8F0")
+                val shColor = Color.argb(165, 0, 0, 0)
+                topCharPaint.setShadowLayer(2.5f * density, 0f, 1f * density, shColor)
+                bottomCharPaint.setShadowLayer(2f * density, 0f, 1f * density, shColor)
+                enterTextPaint.setShadowLayer(2.5f * density, 0f, 1f * density, shColor)
+                suggestionPaint.setShadowLayer(2.5f * density, 0f, 1f * density, shColor)
+                sugTextPaint.setShadowLayer(2.5f * density, 0f, 1f * density, shColor)
+                emptyHintPaint.setShadowLayer(2f * density, 0f, 1f * density, shColor)
+                reloadCustomBackgroundIfNeeded()
             }
         }
         invalidate()
@@ -1001,6 +1114,18 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0) {
+            customFallbackPaint.shader = LinearGradient(
+                0f, 0f, w.toFloat(), h.toFloat(),
+                intArrayOf(
+                    Color.parseColor("#1E1B4B"),
+                    Color.parseColor("#312E81"),
+                    Color.parseColor("#0F172A")
+                ),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
         buildLayoutRects()
     }
 
@@ -1281,13 +1406,37 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
         val topInset = paddingTop.toFloat()
+        val isCustomTheme = currentTheme == KeyboardTheme.CUSTOM
+        if (isCustomTheme) {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+            val bmp = customBgBitmap
+            val dstW = width.toFloat().coerceAtLeast(1f)
+            val dstH = (height.toFloat() - topInset).coerceAtLeast(1f)
+            if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+                val scale = maxOf(dstW / bmp.width.toFloat(), dstH / bmp.height.toFloat())
+                val cropW = (dstW / scale).toInt().coerceIn(1, bmp.width)
+                val cropH = (dstH / scale).toInt().coerceIn(1, bmp.height)
+                val srcLeft = ((bmp.width - cropW) / 2).coerceAtLeast(0)
+                val srcTop = ((bmp.height - cropH) / 2).coerceAtLeast(0)
+                customBgSrcRect.set(srcLeft, srcTop, srcLeft + cropW, srcTop + cropH)
+                customBgDstRect.set(0f, topInset, width.toFloat(), height.toFloat())
+                canvas.drawBitmap(bmp, customBgSrcRect, customBgDstRect, null)
+            } else {
+                canvas.drawRect(0f, topInset, width.toFloat(), height.toFloat(), customFallbackPaint)
+            }
+            canvas.drawRect(0f, topInset, width.toFloat(), height.toFloat(), customScrimPaint)
+        } else {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+        }
         canvas.drawRect(0f, topInset, width.toFloat(), topInset + suggestionBarHeightPx, toolbarPaint)
 
         val radiusPx = cornerRadiusPx
         val settingsBtnRadius = minOf(radiusPx, 10f * density)
         canvas.drawRoundRect(settingsBtnRect, settingsBtnRadius, settingsBtnRadius, actionKeyPaint)
+        if (isCustomTheme) {
+            canvas.drawRoundRect(settingsBtnRect, settingsBtnRadius, settingsBtnRadius, customKeyBorderPaint)
+        }
         val settingsY = settingsBtnRect.centerY() - (suggestionPaint.descent() + suggestionPaint.ascent()) / 2f
         canvas.drawText("⚙", settingsBtnRect.centerX(), settingsY, suggestionPaint)
 
@@ -1333,6 +1482,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                             canvas.scale(0.92f, 0.92f, rect.centerX(), rect.centerY())
                         }
                         canvas.drawRoundRect(rect, emRadius, emRadius, fill)
+                        if (isCustomTheme) {
+                            canvas.drawRoundRect(rect, emRadius, emRadius, customKeyBorderPaint)
+                        }
                         val y = rect.centerY() - (emojiTextPaint.descent() + emojiTextPaint.ascent()) / 2f
                         canvas.drawText(emoji, rect.centerX(), y, emojiTextPaint)
                         if (isPressed) {
@@ -1435,9 +1587,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                 enterTextPaint.alpha = (savedEnterTextAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
             }
 
-            val shadowDy = 1.5f * density
-            tempShadowRect.set(kr.rect.left, kr.rect.top + shadowDy, kr.rect.right, kr.rect.bottom + shadowDy)
-            canvas.drawRoundRect(tempShadowRect, radiusPx, radiusPx, keyShadowPaint)
+            if (!isCustomTheme) {
+                val shadowDy = 1.5f * density
+                tempShadowRect.set(kr.rect.left, kr.rect.top + shadowDy, kr.rect.right, kr.rect.bottom + shadowDy)
+                canvas.drawRoundRect(tempShadowRect, radiusPx, radiusPx, keyShadowPaint)
+            }
 
             val fillPaint = when {
                 isBlueKey -> enterKeyPaint
@@ -1450,6 +1604,16 @@ class FlickKeyboardView @JvmOverloads constructor(
                 else -> actionKeyPaint
             }
             canvas.drawRoundRect(kr.rect, radiusPx, radiusPx, fillPaint)
+            if (isCustomTheme) {
+                val savedBorderAlpha = customKeyBorderPaint.alpha
+                if (isAnimNumRowKey) {
+                    customKeyBorderPaint.alpha = (savedBorderAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                }
+                canvas.drawRoundRect(kr.rect, radiusPx, radiusPx, customKeyBorderPaint)
+                if (isAnimNumRowKey) {
+                    customKeyBorderPaint.alpha = savedBorderAlpha
+                }
+            }
 
             if (kr.key.role == KeyRole.EMOJI_TOGGLE) {
                 drawEmojiOutlineIcon(canvas, kr.rect, if (isBlueActiveKey) Color.WHITE else topCharPaint.color)
@@ -2295,16 +2459,20 @@ class FlickKeyboardView @JvmOverloads constructor(
         val cacheKey = "${currentTheme.id}_$isAccent"
         previewBgCache[cacheKey]?.let { return it }
         val fillColor = when {
+            isAccent && currentTheme == KeyboardTheme.CUSTOM -> Color.parseColor("#4F46E5")
             isAccent && currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#2563EB")
             isAccent && currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2563EB")
             isAccent -> Color.parseColor("#1A73E8")
+            currentTheme == KeyboardTheme.CUSTOM -> Color.parseColor("#1E2430")
             currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#262932")
             currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#383E4B")
             else -> Color.WHITE
         }
         val strokeColor = when {
             isAccent && (currentTheme == KeyboardTheme.ONEUI_DARK || currentTheme == KeyboardTheme.DEEP_DARK) -> Color.parseColor("#60A5FA")
+            isAccent && currentTheme == KeyboardTheme.CUSTOM -> Color.parseColor("#A5B4FC")
             isAccent -> Color.parseColor("#1D4ED8")
+            currentTheme == KeyboardTheme.CUSTOM -> Color.parseColor("#475569")
             currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#343844")
             currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#4B5563")
             else -> Color.parseColor("#CBD5E1")
@@ -2416,16 +2584,19 @@ class FlickKeyboardView @JvmOverloads constructor(
         forceDismissPreview()
         themePopup?.dismiss()
         val containerFill = when (currentTheme) {
+            KeyboardTheme.CUSTOM -> Color.parseColor("#151B29")
             KeyboardTheme.DEEP_DARK -> Color.parseColor("#121418")
             KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2B303B")
             else -> Color.WHITE
         }
         val containerStroke = when (currentTheme) {
+            KeyboardTheme.CUSTOM -> "#334155"
             KeyboardTheme.DEEP_DARK -> "#272A32"
             KeyboardTheme.ONEUI_DARK -> "#334155"
             else -> "#CBD5E1"
         }
         val activeHex = when (currentTheme) {
+            KeyboardTheme.CUSTOM -> "#6366F1"
             KeyboardTheme.DEEP_DARK -> "#2563EB"
             KeyboardTheme.ONEUI_DARK -> "#2563EB"
             else -> "#1A73E8"
@@ -2462,6 +2633,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                     setTheme(themeOption)
                     listener?.onThemeChanged(themeOption)
                     themePopup?.dismiss()
+                    if (themeOption == KeyboardTheme.CUSTOM && !hasCustomBackgroundFile()) {
+                        launchCustomBgPicker()
+                    }
                 }
             }
 
@@ -2508,8 +2682,123 @@ class FlickKeyboardView @JvmOverloads constructor(
             container.addView(row)
         }
 
-        val popupW = (186 * density).toInt()
-        val popupH = ((KeyboardTheme.entries.size * 42 + 20) * density).toInt()
+        container.addView(View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (1 * density).toInt().coerceAtLeast(1)
+            ).apply {
+                topMargin = (5 * density).toInt()
+                bottomMargin = (5 * density).toInt()
+            }
+            setBackgroundColor(Color.parseColor(containerStroke))
+        })
+
+        val hasPhoto = hasCustomBackgroundFile()
+        val pickBtnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+        }
+        val pickBtn = TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text = if (hasPhoto) "🖼 ប្តូររូប Background" else "🖼 ជ្រើសរូប Background"
+            textSize = 12.5f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding((8 * density).toInt(), (7 * density).toInt(), (8 * density).toInt(), (7 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#4F46E5"))
+                cornerRadius = 9f * density
+            }
+            setOnClickListener {
+                setTheme(KeyboardTheme.CUSTOM)
+                listener?.onThemeChanged(KeyboardTheme.CUSTOM)
+                themePopup?.dismiss()
+                launchCustomBgPicker()
+            }
+        }
+        pickBtnRow.addView(pickBtn)
+
+        if (hasPhoto) {
+            pickBtnRow.addView(TextView(context).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = (6 * density).toInt() }
+                text = "លុប"
+                textSize = 12f
+                setTextColor(Color.parseColor("#EF4444"))
+                setPadding((9 * density).toInt(), (7 * density).toInt(), (9 * density).toInt(), (7 * density).toInt())
+                background = GradientDrawable().apply {
+                    setColor(if (isDarkSurfaceTheme) Color.parseColor("#2A1B24") else Color.parseColor("#FEE2E2"))
+                    cornerRadius = 9f * density
+                }
+                setOnClickListener {
+                    try {
+                        File(context.filesDir, "custom_kb_bg.jpg").delete()
+                    } catch (_: Throwable) {
+                    }
+                    customBgBitmap = null
+                    context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+                        .edit()
+                        .putLong("custom_bg_updated_at", System.currentTimeMillis())
+                        .apply()
+                    themePopup?.dismiss()
+                    invalidate()
+                }
+            })
+        }
+        container.addView(pickBtnRow)
+
+        val opacityHeader = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), 0)
+        }
+        opacityHeader.addView(TextView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            text = "កម្រិតថ្លាគ្រាប់ចុច"
+            textSize = 11.5f
+            setTextColor(if (isDarkSurfaceTheme) Color.parseColor("#CBD5E1") else Color.parseColor("#475569"))
+        })
+        val opacityValTv = TextView(context).apply {
+            text = "${(customBgKeyAlpha * 100).toInt()}%"
+            textSize = 11.5f
+            setTextColor(Color.parseColor(activeHex))
+        }
+        opacityHeader.addView(opacityValTv)
+        container.addView(opacityHeader)
+
+        container.addView(SeekBar(context).apply {
+            max = 60
+            progress = ((customBgKeyAlpha - 0.08f) * 100f).toInt().coerceIn(0, 60)
+            setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val nextAlpha = (0.08f + p / 100f).coerceIn(0.08f, 0.68f)
+                    opacityValTv.text = "${(nextAlpha * 100).toInt()}%"
+                    if (currentTheme != KeyboardTheme.CUSTOM) {
+                        setTheme(KeyboardTheme.CUSTOM)
+                        listener?.onThemeChanged(KeyboardTheme.CUSTOM)
+                    }
+                    setCustomKeyOpacity(nextAlpha)
+                    context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+                        .edit()
+                        .putFloat("custom_bg_key_alpha", nextAlpha)
+                        .apply()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        })
+
+        val popupW = (224 * density).toInt()
+        container.measure(
+            MeasureSpec.makeMeasureSpec(popupW, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        )
+        val popupH = container.measuredHeight.coerceAtLeast((180 * density).toInt())
         val popup = PopupWindow(container, popupW, popupH, false).apply {
             isTouchable = true
             isOutsideTouchable = true
@@ -2518,7 +2807,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         val loc = IntArray(2)
         getLocationInWindow(loc)
         val x = (loc[0] + kr.rect.left).toInt().coerceIn(8, (width - popupW - 8).coerceAtLeast(8))
-        val y = (loc[1] + kr.rect.top - popupH - 8f * density).toInt()
+        val y = (loc[1] + kr.rect.top - popupH - 8f * density).toInt().coerceAtLeast(8)
         popup.showAtLocation(this, Gravity.NO_GRAVITY, x, y)
         themePopup = popup
     }
@@ -2649,31 +2938,37 @@ class FlickKeyboardView @JvmOverloads constructor(
         val isDark = isDarkSurfaceTheme
         val textMain = if (isDark) Color.WHITE else Color.parseColor("#0F172A")
         val cardFill = when (currentTheme) {
+            KeyboardTheme.CUSTOM -> Color.parseColor("#1E293B")
             KeyboardTheme.DEEP_DARK -> Color.parseColor("#1C1E24")
             KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2C303A")
             else -> Color.parseColor("#F1F5F9")
         }
         val subText = when (currentTheme) {
+            KeyboardTheme.CUSTOM -> Color.parseColor("#CBD5E1")
             KeyboardTheme.DEEP_DARK -> Color.parseColor("#94A3B8")
             KeyboardTheme.ONEUI_DARK -> Color.parseColor("#94A3B8")
             else -> Color.parseColor("#64748B")
         }
         val rootBgHex = when (currentTheme) {
+            KeyboardTheme.CUSTOM -> "#111827"
             KeyboardTheme.DEEP_DARK -> "#090A0D"
             KeyboardTheme.ONEUI_DARK -> "#1E2128"
             else -> "#FFFFFF"
         }
         val strokeHex = when (currentTheme) {
+            KeyboardTheme.CUSTOM -> "#334155"
             KeyboardTheme.DEEP_DARK -> "#272A32"
             KeyboardTheme.ONEUI_DARK -> "#334155"
             else -> "#CBD5E1"
         }
         val accentHex = when (currentTheme) {
+            KeyboardTheme.CUSTOM -> "#6366F1"
             KeyboardTheme.DEEP_DARK -> "#2563EB"
             KeyboardTheme.ONEUI_DARK -> "#2563EB"
             else -> "#1A73E8"
         }
         val reorderBgHex = when (currentTheme) {
+            KeyboardTheme.CUSTOM -> "#334155"
             KeyboardTheme.DEEP_DARK -> "#2D323E"
             KeyboardTheme.ONEUI_DARK -> "#3B4252"
             else -> "#E2E8F0"
