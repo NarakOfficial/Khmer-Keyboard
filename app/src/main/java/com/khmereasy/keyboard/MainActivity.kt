@@ -379,7 +379,7 @@ class MainActivity : AppCompatActivity() {
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A") }
         private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(52, 0, 0, 0) }
-        private val matrix = Matrix()
+        private val cropMatrix = Matrix()
         private val keyRect = RectF()
         private val keyFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             val ka = (keyOpacity.coerceIn(0.08f, 0.68f) * 255f).toInt().coerceIn(20, 175)
@@ -498,10 +498,10 @@ class MainActivity : AppCompatActivity() {
                 val maxShiftY = ((scaledH - dstH) / 2f).coerceAtLeast(0f)
                 val drawLeft = (dstW - scaledW) / 2f + panX * maxShiftX
                 val drawTop = (dstH - scaledH) / 2f + panY * maxShiftY
-                matrix.reset()
-                matrix.setScale(totalScale, totalScale)
-                matrix.postTranslate(drawLeft, drawTop)
-                canvas.drawBitmap(bmp, matrix, bmpPaint)
+                cropMatrix.reset()
+                cropMatrix.setScale(totalScale, totalScale)
+                cropMatrix.postTranslate(drawLeft, drawTop)
+                canvas.drawBitmap(bmp, cropMatrix, bmpPaint)
             }
             canvas.restore()
             canvas.drawRect(0f, 0f, dstW, dstH, scrimPaint)

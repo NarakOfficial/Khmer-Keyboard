@@ -410,11 +410,6 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
     }
 
-    override fun onDetachedFromWindow() {
-        customBgAnimatedDrawable?.stop()
-        super.onDetachedFromWindow()
-    }
-
     fun setCustomKeyOpacity(alphaRatio: Float) {
         customBgKeyAlpha = alphaRatio.coerceIn(0.08f, 0.68f)
         if (currentTheme == KeyboardTheme.CUSTOM) {
@@ -1284,6 +1279,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        customBgAnimatedDrawable?.stop()
         super.onDetachedFromWindow()
         repeatHandler.removeCallbacksAndMessages(null)
         pressAnimator?.cancel()
