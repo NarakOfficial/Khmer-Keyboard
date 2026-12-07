@@ -5,10 +5,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
@@ -44,6 +42,7 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
@@ -129,7 +128,6 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val flickReleaseThresholdPx = 6f * density
     private val flickMinVelocityPx = 320f * density
     private val swipeDeleteStartPx = 34f * density
-    private val swipeDeleteStepPx = 22f * density
     private val swipeLangThresholdPx = 22f * density
     private val keyHitMarginPx = 22f * density
     private val suggestionBarHeightPx = 40f * density
@@ -268,21 +266,6 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val keyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#E2E8F0")
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * density
-    }
-    private val keySpecularPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.TRANSPARENT
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * density
-    }
-    private val keyGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.TRANSPARENT
-        style = Paint.Style.STROKE
-        strokeWidth = 1.6f * density
-    }
     private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0") }
     private val keyPressedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F1F5F9") }
     private val keyFlickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#DBEAFE") }
@@ -343,35 +326,10 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
     private val smileArcRect = RectF()
     private val tempShadowRect = RectF()
-    private val tempSpecularRect = RectF()
 
     private fun isEnglishEffective(): Boolean =
         mode == KeyboardMode.ENGLISH ||
             ((mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) && previousLang == KeyboardMode.ENGLISH)
-
-    private fun effectiveCornerRadiusPx(): Float =
-        if (currentTheme == KeyboardTheme.LIQUID_GLASS) {
-            maxOf(cornerRadiusPx, 13f * density)
-        } else {
-            cornerRadiusPx
-        }
-
-    private fun updateBackgroundShader() {
-        if (currentTheme == KeyboardTheme.LIQUID_GLASS && height > 0) {
-            bgPaint.shader = LinearGradient(
-                0f, 0f, 0f, height.toFloat(),
-                intArrayOf(
-                    Color.parseColor("#E3F0FF"),
-                    Color.parseColor("#CFE4FC"),
-                    Color.parseColor("#C1DAFA")
-                ),
-                floatArrayOf(0f, 0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        } else {
-            bgPaint.shader = null
-        }
-    }
 
     fun setTheme(theme: KeyboardTheme) {
         currentTheme = theme
@@ -381,9 +339,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                 isDarkSurfaceTheme = false
                 bgPaint.color = Color.parseColor("#E4ECF7")
                 keyPaint.color = Color.WHITE
-                keyBorderPaint.color = Color.TRANSPARENT
-                keySpecularPaint.color = Color.TRANSPARENT
-                keyGlowPaint.color = Color.TRANSPARENT
                 keyShadowPaint.color = Color.parseColor("#C2D2EB")
                 keyPressedPaint.color = Color.parseColor("#DCEAFE")
                 keyFlickPaint.color = Color.parseColor("#C7DDFC")
@@ -404,9 +359,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                 isDarkSurfaceTheme = true
                 bgPaint.color = Color.parseColor("#17191E")
                 keyPaint.color = Color.parseColor("#2C303A")
-                keyBorderPaint.color = Color.TRANSPARENT
-                keySpecularPaint.color = Color.TRANSPARENT
-                keyGlowPaint.color = Color.TRANSPARENT
                 keyShadowPaint.color = Color.parseColor("#0B0D11")
                 keyPressedPaint.color = Color.parseColor("#243B61")
                 keyFlickPaint.color = Color.parseColor("#1D4ED8")
@@ -423,54 +375,27 @@ class FlickKeyboardView @JvmOverloads constructor(
                 scrollThumbPaint.color = Color.parseColor("#64748B")
                 emptyHintPaint.color = Color.parseColor("#94A3B8")
             }
-            KeyboardTheme.LIQUID_GLASS -> {
-                isDarkSurfaceTheme = false
-                bgPaint.color = Color.parseColor("#D4E8FD")
-                keyPaint.color = Color.parseColor("#B8FFFFFF")
-                keyBorderPaint.color = Color.parseColor("#E6FFFFFF")
-                keySpecularPaint.color = Color.parseColor("#99BAE6FD")
-                keyGlowPaint.color = Color.parseColor("#CC38BDF8")
-                keyShadowPaint.color = Color.parseColor("#2A0E7490")
-                keyPressedPaint.color = Color.parseColor("#DEBAE6FD")
-                keyFlickPaint.color = Color.parseColor("#D47DD3FC")
-                actionKeyPaint.color = Color.parseColor("#A6D7EAFC")
-                enterKeyPaint.color = Color.parseColor("#0EA5E9")
-                toolbarPaint.color = Color.parseColor("#CCFFFFFF")
-                accentPrimaryColor = Color.parseColor("#0284C7")
-                flickAccentTextColor = Color.parseColor("#0369A1")
-                topCharPaint.color = Color.parseColor("#0F172A")
-                bottomCharPaint.color = Color.parseColor("#0369A1")
-                suggestionPaint.color = Color.parseColor("#0F172A")
-                sugTextPaint.color = suggestionPaint.color
-                sugDividerPaint.color = Color.parseColor("#9993C5FD")
-                scrollThumbPaint.color = Color.parseColor("#38BDF8")
-                emptyHintPaint.color = Color.parseColor("#0369A1")
-            }
             KeyboardTheme.DEEP_DARK -> {
                 isDarkSurfaceTheme = true
                 bgPaint.color = Color.parseColor("#000000")
-                keyPaint.color = Color.parseColor("#0D1017")
-                keyBorderPaint.color = Color.parseColor("#1E2533")
-                keySpecularPaint.color = Color.TRANSPARENT
-                keyGlowPaint.color = Color.parseColor("#CC3B82F6")
+                keyPaint.color = Color.parseColor("#1C1E24")
                 keyShadowPaint.color = Color.parseColor("#000000")
-                keyPressedPaint.color = Color.parseColor("#172554")
-                keyFlickPaint.color = Color.parseColor("#1E3A8A")
-                actionKeyPaint.color = Color.parseColor("#080A0F")
-                enterKeyPaint.color = Color.parseColor("#1D4ED8")
-                toolbarPaint.color = Color.parseColor("#050608")
+                keyPressedPaint.color = Color.parseColor("#2D323E")
+                keyFlickPaint.color = Color.parseColor("#1D4ED8")
+                actionKeyPaint.color = Color.parseColor("#121418")
+                enterKeyPaint.color = Color.parseColor("#2563EB")
+                toolbarPaint.color = Color.parseColor("#090A0D")
                 accentPrimaryColor = Color.parseColor("#2563EB")
                 flickAccentTextColor = Color.parseColor("#93C5FD")
-                topCharPaint.color = Color.parseColor("#F8FAFC")
+                topCharPaint.color = Color.parseColor("#F1F5F9")
                 bottomCharPaint.color = Color.parseColor("#94A3B8")
-                suggestionPaint.color = Color.parseColor("#F8FAFC")
-                sugTextPaint.color = Color.parseColor("#F8FAFC")
+                suggestionPaint.color = Color.parseColor("#F1F5F9")
+                sugTextPaint.color = Color.parseColor("#F1F5F9")
                 sugDividerPaint.color = Color.parseColor("#1E293B")
-                scrollThumbPaint.color = Color.parseColor("#3B82F6")
+                scrollThumbPaint.color = Color.parseColor("#475569")
                 emptyHintPaint.color = Color.parseColor("#64748B")
             }
         }
-        updateBackgroundShader()
         invalidate()
     }
 
@@ -632,12 +557,12 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun writeProfileWav(profile: KeyboardSoundProfile, roleKey: String): String? {
         return try {
-            val file = File(context.cacheDir, "kb_snd_v4_${profile.id}_$roleKey.wav")
+            val file = File(context.cacheDir, "kb_snd_v6_${profile.id}_$roleKey.wav")
             if (file.exists() && file.length() > 64L) return file.absolutePath
             val sampleRate = 44100
             val durMs = when (profile) {
                 KeyboardSoundProfile.ONEUI8 -> 15
-                KeyboardSoundProfile.IOS18 -> 11
+                KeyboardSoundProfile.IOS18 -> 18
                 KeyboardSoundProfile.MECHANICAL -> 18
                 KeyboardSoundProfile.TYPEWRITER -> 16
                 KeyboardSoundProfile.WATERDROP -> 18
@@ -660,6 +585,31 @@ class FlickKeyboardView @JvmOverloads constructor(
                 buf[off] = (v and 0xFF).toByte()
                 buf[off + 1] = ((v ushr 8) and 0xFF).toByte()
             }
+            fun runBiquad(fc: Double, q: Double, input: DoubleArray): DoubleArray {
+                val w0 = 2.0 * PI * fc / sampleRate.toDouble()
+                val alpha = sin(w0) / (2.0 * q)
+                val cosW0 = cos(w0)
+                val a0 = 1.0 + alpha
+                val b0 = alpha / a0
+                val b2 = -alpha / a0
+                val a1 = (-2.0 * cosW0) / a0
+                val a2 = (1.0 - alpha) / a0
+                val out = DoubleArray(input.size)
+                var x1 = 0.0
+                var x2 = 0.0
+                var y1 = 0.0
+                var y2 = 0.0
+                for (idx in input.indices) {
+                    val x = input[idx]
+                    val y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2
+                    x2 = x1
+                    x1 = x
+                    y2 = y1
+                    y1 = y
+                    out[idx] = y
+                }
+                return out
+            }
             putStr(0, "RIFF")
             putIntLE(4, 36 + dataBytes)
             putStr(8, "WAVE")
@@ -674,87 +624,120 @@ class FlickKeyboardView @JvmOverloads constructor(
             putStr(36, "data")
             putIntLE(40, dataBytes)
 
-            var phase = 0.0
-            var edgePhase = 0.0
-            var seed = 0x13579BDFL
-            var lp = 0.0
             val isMod = roleKey != "std"
             val isSpace = roleKey == "space"
             val isDel = roleKey == "del"
 
-            for (i in 0 until numSamples) {
-                val t = i.toDouble() / sampleRate.toDouble()
-                val rawSample = when (profile) {
-                    KeyboardSoundProfile.ONEUI8 -> {
-                        val f0 = if (isDel) 390.0 else if (isMod) 350.0 else 450.0
-                        val f1 = if (isDel) 150.0 else if (isMod) 135.0 else 178.0
-                        val freq = f1 + (f0 - f1) * exp(-t * 240.0)
-                        phase += 2.0 * PI * freq / sampleRate.toDouble()
-                        edgePhase += 2.0 * PI * (freq * 1.6) / sampleRate.toDouble()
-                        val attack = 1.0 - exp(-t * 2000.0)
-                        val body = sin(phase) + 0.14 * sin(edgePhase) * exp(-t * 500.0)
-                        body * attack * exp(-t * 235.0) * 16200.0
-                    }
-                    KeyboardSoundProfile.IOS18 -> {
-                        val f0 = if (isDel) 820.0 else if (isSpace) 920.0 else if (isMod) 960.0 else 1380.0
-                        val f1 = if (isDel) 230.0 else if (isMod) 260.0 else 390.0
-                        val freq = f1 + (f0 - f1) * exp(-t * 340.0)
-                        phase += 2.0 * PI * freq / sampleRate.toDouble()
-                        val edgeF = if (isMod) 1950.0 else 2750.0
-                        edgePhase += 2.0 * PI * edgeF / sampleRate.toDouble()
-                        val attack = 1.0 - exp(-t * 4500.0)
-                        val body = sin(phase) * exp(-t * 360.0)
-                        val edge = 0.30 * sin(edgePhase) * exp(-t * 980.0)
-                        (body + edge) * attack * 15500.0
-                    }
-                    KeyboardSoundProfile.MECHANICAL -> {
-                        val f0 = if (isSpace) 210.0 else if (isMod) 245.0 else 310.0
-                        val f1 = if (isSpace) 95.0 else 125.0
-                        val freq = f1 + (f0 - f1) * exp(-t * 210.0)
-                        phase += 2.0 * PI * freq / sampleRate.toDouble()
-                        val clickF = if (isSpace) 1350.0 else 2100.0
-                        edgePhase += 2.0 * PI * clickF / sampleRate.toDouble()
-                        val attack = 1.0 - exp(-t * 3200.0)
-                        val housing = sin(phase) * exp(-t * 195.0)
-                        val stemClick = 0.32 * sin(edgePhase) * exp(-t * 920.0)
-                        (housing + stemClick) * attack * 16500.0
-                    }
-                    KeyboardSoundProfile.TYPEWRITER -> {
-                        val f0 = if (isSpace) 720.0 else 1850.0
-                        val f1 = 420.0
-                        val freq = f1 + (f0 - f1) * exp(-t * 380.0)
-                        phase += 2.0 * PI * freq / sampleRate.toDouble()
-                        seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
-                        val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
-                        lp += 0.48 * (noise - lp)
-                        val attack = 1.0 - exp(-t * 5000.0)
-                        val metal = (0.42 * sin(phase) + 0.58 * lp) * attack * exp(-t * 360.0)
-                        metal * 16000.0
-                    }
-                    KeyboardSoundProfile.WATERDROP -> {
-                        val f0 = if (isDel) 420.0 else if (isMod) 470.0 else 560.0
-                        val f1 = if (isDel) 760.0 else if (isMod) 860.0 else 1120.0
-                        val prog = (t * 1000.0 / durMs.toDouble()).coerceIn(0.0, 1.0)
-                        val freq = f0 + (f1 - f0) * prog
-                        phase += 2.0 * PI * freq / sampleRate.toDouble()
-                        val attack = 1.0 - exp(-t * 1700.0)
-                        sin(phase) * attack * exp(-t * 210.0) * 14500.0
-                    }
-                    else -> {
-                        val f0 = if (isSpace) 680.0 else if (isMod) 760.0 else 1120.0
-                        val f1 = if (isMod) 195.0 else 270.0
-                        val freq = f1 + (f0 - f1) * exp(-t * 420.0)
-                        phase += 2.0 * PI * freq / sampleRate.toDouble()
-                        seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
-                        val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
-                        lp += 0.30 * (noise - lp)
-                        val attack = 1.0 - exp(-t * 3800.0)
-                        val tick = (0.76 * sin(phase) + 0.24 * lp) * attack * exp(-t * 480.0)
-                        tick * 13800.0
-                    }
+            if (profile == KeyboardSoundProfile.ONEUI8) {
+                // Samsung One UI 7/8/2026: Soft damped sine foundation + gentle 2nd harmonic + subtle glass micro-transient
+                val f0 = if (isDel) 590.0 else if (isSpace) 520.0 else if (isMod) 640.0 else 730.0
+                val f1 = if (isDel) 305.0 else if (isSpace) 265.0 else if (isMod) 335.0 else 385.0
+                val tapExc = DoubleArray(numSamples)
+                var seed = 0x13579BDFL
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate.toDouble()
+                    seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                    val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
+                    tapExc[i] = noise * exp(-t / 0.0008)
                 }
-                val sample = rawSample.toInt().coerceIn(-32767, 32767)
-                putShortLE(44 + i * 2, sample)
+                val tapFiltered = runBiquad(if (isSpace) 2100.0 else 2750.0, 1.8, tapExc)
+                var ph1 = 0.0
+                var ph2 = 0.0
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate.toDouble()
+                    val freq = f1 + (f0 - f1) * exp(-t / 0.0032)
+                    ph1 += 2.0 * PI * freq / sampleRate.toDouble()
+                    ph2 += 2.0 * PI * (freq * 1.98) / sampleRate.toDouble()
+                    val attack = 1.0 - exp(-t / 0.00028)
+                    val bodyEnv = exp(-t / 0.0042)
+                    val harmEnv = exp(-t / 0.0022)
+                    val tone = ((if (isSpace) 0.88 else 0.80) * sin(ph1) * bodyEnv + 0.22 * sin(ph2) * harmEnv) * attack
+                    val rawSample = (tone + 0.28 * tapFiltered[i]) * 21000.0
+                    putShortLE(44 + i * 2, rawSample.toInt().coerceIn(-32767, 32767))
+                }
+            } else if (profile == KeyboardSoundProfile.IOS18) {
+                // Apple iOS (key_press_click / key_press_delete / key_press_modifier / Tock.caf)
+                val exc = DoubleArray(numSamples)
+                var seed = if (isDel) 0x3579BDF1L else if (isMod) 0x19283745L else 0x2468ACE1L
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate.toDouble()
+                    seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                    val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
+                    val spike = when (i) {
+                        0 -> 1.0
+                        1 -> 0.62
+                        2 -> 0.25
+                        else -> 0.0
+                    }
+                    val env = exp(-t / 0.0026)
+                    val tr = exp(-t / 0.0011)
+                    exc[i] = (spike * 0.72 + noise * 0.65 * tr) * env
+                }
+                val bChassis = runBiquad(if (isDel) 310.0 else if (isMod) 340.0 else 420.0, 1.6, exc)
+                val bMid = runBiquad(if (isDel) 920.0 else if (isMod) 1180.0 else 1850.0, 2.4, exc)
+                val bClick = runBiquad(if (isDel) 1580.0 else if (isMod) 2250.0 else 3300.0, 2.1, exc)
+                val bAir = runBiquad(if (isDel) 4600.0 else if (isMod) 5800.0 else 7200.0, 1.4, exc)
+                for (i in 0 until numSamples) {
+                    val mixed = (0.28 * bChassis[i] + 0.48 * bMid[i] + 0.92 * bClick[i] + 0.22 * bAir[i]) * 26000.0
+                    putShortLE(44 + i * 2, mixed.toInt().coerceIn(-32767, 32767))
+                }
+            } else {
+                var phase = 0.0
+                var edgePhase = 0.0
+                var seed = 0x13579BDFL
+                var lp = 0.0
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate.toDouble()
+                    val rawSample = when (profile) {
+                        KeyboardSoundProfile.MECHANICAL -> {
+                            val f0 = if (isSpace) 210.0 else if (isMod) 245.0 else 310.0
+                            val f1 = if (isSpace) 95.0 else 125.0
+                            val freq = f1 + (f0 - f1) * exp(-t * 210.0)
+                            phase += 2.0 * PI * freq / sampleRate.toDouble()
+                            val clickF = if (isSpace) 1350.0 else 2100.0
+                            edgePhase += 2.0 * PI * clickF / sampleRate.toDouble()
+                            val attack = 1.0 - exp(-t * 3200.0)
+                            val housing = sin(phase) * exp(-t * 195.0)
+                            val stemClick = 0.32 * sin(edgePhase) * exp(-t * 920.0)
+                            (housing + stemClick) * attack * 16500.0
+                        }
+                        KeyboardSoundProfile.TYPEWRITER -> {
+                            val f0 = if (isSpace) 720.0 else 1850.0
+                            val f1 = 420.0
+                            val freq = f1 + (f0 - f1) * exp(-t * 380.0)
+                            phase += 2.0 * PI * freq / sampleRate.toDouble()
+                            seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                            val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
+                            lp += 0.48 * (noise - lp)
+                            val attack = 1.0 - exp(-t * 5000.0)
+                            val metal = (0.42 * sin(phase) + 0.58 * lp) * attack * exp(-t * 360.0)
+                            metal * 16000.0
+                        }
+                        KeyboardSoundProfile.WATERDROP -> {
+                            val f0 = if (isDel) 420.0 else if (isMod) 470.0 else 560.0
+                            val f1 = if (isDel) 760.0 else if (isMod) 860.0 else 1120.0
+                            val prog = (t * 1000.0 / durMs.toDouble()).coerceIn(0.0, 1.0)
+                            val freq = f0 + (f1 - f0) * prog
+                            phase += 2.0 * PI * freq / sampleRate.toDouble()
+                            val attack = 1.0 - exp(-t * 1700.0)
+                            sin(phase) * attack * exp(-t * 210.0) * 14500.0
+                        }
+                        else -> {
+                            val f0 = if (isSpace) 680.0 else if (isMod) 760.0 else 1120.0
+                            val f1 = if (isMod) 195.0 else 270.0
+                            val freq = f1 + (f0 - f1) * exp(-t * 420.0)
+                            phase += 2.0 * PI * freq / sampleRate.toDouble()
+                            seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                            val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
+                            lp += 0.30 * (noise - lp)
+                            val attack = 1.0 - exp(-t * 3800.0)
+                            val tick = (0.76 * sin(phase) + 0.24 * lp) * attack * exp(-t * 480.0)
+                            tick * 13800.0
+                        }
+                    }
+                    val sample = rawSample.toInt().coerceIn(-32767, 32767)
+                    putShortLE(44 + i * 2, sample)
+                }
             }
             FileOutputStream(file).use { it.write(buf) }
             file.absolutePath
@@ -785,6 +768,10 @@ class FlickKeyboardView @JvmOverloads constructor(
                 File(context.cacheDir, "std_tap_v2_$n.wav").delete()
                 listOf("ios", "oneui7", "gboard").forEach { oldId ->
                     File(context.cacheDir, "kb_snd_v3_${oldId}_$n.wav").delete()
+                }
+                KeyboardSoundProfile.entries.forEach { p ->
+                    File(context.cacheDir, "kb_snd_v4_${p.id}_$n.wav").delete()
+                    File(context.cacheDir, "kb_snd_v5_${p.id}_$n.wav").delete()
                 }
             } catch (_: Throwable) {
             }
@@ -1014,7 +1001,6 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        updateBackgroundShader()
         buildLayoutRects()
     }
 
@@ -1299,12 +1285,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         val topInset = paddingTop.toFloat()
         canvas.drawRect(0f, topInset, width.toFloat(), topInset + suggestionBarHeightPx, toolbarPaint)
 
-        val radiusPx = effectiveCornerRadiusPx()
+        val radiusPx = cornerRadiusPx
         val settingsBtnRadius = minOf(radiusPx, 10f * density)
         canvas.drawRoundRect(settingsBtnRect, settingsBtnRadius, settingsBtnRadius, actionKeyPaint)
-        if (currentTheme == KeyboardTheme.LIQUID_GLASS || currentTheme == KeyboardTheme.DEEP_DARK) {
-            canvas.drawRoundRect(settingsBtnRect, settingsBtnRadius, settingsBtnRadius, keyBorderPaint)
-        }
         val settingsY = settingsBtnRect.centerY() - (suggestionPaint.descent() + suggestionPaint.ascent()) / 2f
         canvas.drawText("⚙", settingsBtnRect.centerX(), settingsY, suggestionPaint)
 
@@ -1350,9 +1333,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                             canvas.scale(0.92f, 0.92f, rect.centerX(), rect.centerY())
                         }
                         canvas.drawRoundRect(rect, emRadius, emRadius, fill)
-                        if (currentTheme == KeyboardTheme.LIQUID_GLASS || currentTheme == KeyboardTheme.DEEP_DARK) {
-                            canvas.drawRoundRect(rect, emRadius, emRadius, if (isPressed) keyGlowPaint else keyBorderPaint)
-                        }
                         val y = rect.centerY() - (emojiTextPaint.descent() + emojiTextPaint.ascent()) / 2f
                         canvas.drawText(emoji, rect.centerX(), y, emojiTextPaint)
                         if (isPressed) {
@@ -1429,9 +1409,6 @@ class FlickKeyboardView @JvmOverloads constructor(
             var savedFlickAlpha = 255
             var savedActionAlpha = 255
             var savedEnterAlpha = 255
-            var savedBorderAlpha = 255
-            var savedSpecularAlpha = 255
-            var savedGlowAlpha = 255
             var savedTopAlpha = 255
             var savedBotAlpha = 255
             var savedEnterTextAlpha = 255
@@ -1443,9 +1420,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                 savedFlickAlpha = keyFlickPaint.alpha
                 savedActionAlpha = actionKeyPaint.alpha
                 savedEnterAlpha = enterKeyPaint.alpha
-                savedBorderAlpha = keyBorderPaint.alpha
-                savedSpecularAlpha = keySpecularPaint.alpha
-                savedGlowAlpha = keyGlowPaint.alpha
                 savedTopAlpha = topCharPaint.alpha
                 savedBotAlpha = bottomCharPaint.alpha
                 savedEnterTextAlpha = enterTextPaint.alpha
@@ -1456,15 +1430,13 @@ class FlickKeyboardView @JvmOverloads constructor(
                 keyFlickPaint.alpha = (savedFlickAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
                 actionKeyPaint.alpha = (savedActionAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
                 enterKeyPaint.alpha = (savedEnterAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
-                keyBorderPaint.alpha = (savedBorderAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
-                keySpecularPaint.alpha = (savedSpecularAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
-                keyGlowPaint.alpha = (savedGlowAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
                 topCharPaint.alpha = (savedTopAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
                 bottomCharPaint.alpha = (savedBotAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
                 enterTextPaint.alpha = (savedEnterTextAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
             }
 
-            tempShadowRect.set(kr.rect.left, kr.rect.top + 1.5f * density, kr.rect.right, kr.rect.bottom + 1.5f * density)
+            val shadowDy = 1.5f * density
+            tempShadowRect.set(kr.rect.left, kr.rect.top + shadowDy, kr.rect.right, kr.rect.bottom + shadowDy)
             canvas.drawRoundRect(tempShadowRect, radiusPx, radiusPx, keyShadowPaint)
 
             val fillPaint = when {
@@ -1478,20 +1450,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                 else -> actionKeyPaint
             }
             canvas.drawRoundRect(kr.rect, radiusPx, radiusPx, fillPaint)
-
-            if (currentTheme == KeyboardTheme.LIQUID_GLASS) {
-                val strokePaint = if (isPressed || isReleasing || isFlickEngaged || isActiveEmojiCat) keyGlowPaint else keyBorderPaint
-                canvas.drawRoundRect(kr.rect, radiusPx, radiusPx, strokePaint)
-                if (!isBlueKey && !isPressed && !isReleasing && !isFlickEngaged && !isActiveEmojiCat) {
-                    val inset = 1.5f * density
-                    tempSpecularRect.set(kr.rect.left + inset, kr.rect.top + inset, kr.rect.right - inset, kr.rect.bottom - inset)
-                    val specRadius = (radiusPx - inset).coerceAtLeast(2f)
-                    canvas.drawRoundRect(tempSpecularRect, specRadius, specRadius, keySpecularPaint)
-                }
-            } else if (currentTheme == KeyboardTheme.DEEP_DARK) {
-                val strokePaint = if (isPressed || isReleasing || isFlickEngaged || isActiveEmojiCat) keyGlowPaint else keyBorderPaint
-                canvas.drawRoundRect(kr.rect, radiusPx, radiusPx, strokePaint)
-            }
 
             if (kr.key.role == KeyRole.EMOJI_TOGGLE) {
                 drawEmojiOutlineIcon(canvas, kr.rect, if (isBlueActiveKey) Color.WHITE else topCharPaint.color)
@@ -1543,9 +1501,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                 keyFlickPaint.alpha = savedFlickAlpha
                 actionKeyPaint.alpha = savedActionAlpha
                 enterKeyPaint.alpha = savedEnterAlpha
-                keyBorderPaint.alpha = savedBorderAlpha
-                keySpecularPaint.alpha = savedSpecularAlpha
-                keyGlowPaint.alpha = savedGlowAlpha
                 topCharPaint.alpha = savedTopAlpha
                 bottomCharPaint.alpha = savedBotAlpha
                 enterTextPaint.alpha = savedEnterTextAlpha
@@ -2187,12 +2142,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
 
                     val newState = evaluateDragState(ps, x, y, isRelease = false)
-                    if (newState == DragState.SWIPE_DELETE) {
-                        val targetSteps = 1 + ((-dx - swipeDeleteStartPx) / swipeDeleteStepPx).toInt().coerceAtLeast(0)
-                        while (ps.deletedSteps < targetSteps) {
-                            ps.deletedSteps++
-                            listener?.onBackspace()
-                        }
+                    if (newState == DragState.SWIPE_DELETE && ps.deletedSteps == 0) {
+                        ps.deletedSteps = 1
+                        listener?.onBackspace()
                     }
 
                     if (newState != ps.dragState) {
@@ -2343,27 +2295,23 @@ class FlickKeyboardView @JvmOverloads constructor(
         val cacheKey = "${currentTheme.id}_$isAccent"
         previewBgCache[cacheKey]?.let { return it }
         val fillColor = when {
-            isAccent && currentTheme == KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#0EA5E9")
-            isAccent && currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#1D4ED8")
+            isAccent && currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#2563EB")
             isAccent && currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2563EB")
             isAccent -> Color.parseColor("#1A73E8")
-            currentTheme == KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#EBF5FF")
-            currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#111827")
+            currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#262932")
             currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#383E4B")
             else -> Color.WHITE
         }
         val strokeColor = when {
-            isAccent && currentTheme == KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#BAE6FD")
             isAccent && (currentTheme == KeyboardTheme.ONEUI_DARK || currentTheme == KeyboardTheme.DEEP_DARK) -> Color.parseColor("#60A5FA")
             isAccent -> Color.parseColor("#1D4ED8")
-            currentTheme == KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#7DD3FC")
-            currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#2563EB")
+            currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#343844")
             currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#4B5563")
             else -> Color.parseColor("#CBD5E1")
         }
         val drawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = effectiveCornerRadiusPx()
+            cornerRadius = cornerRadiusPx
             setColor(fillColor)
             setStroke((1.2f * density).toInt().coerceAtLeast(1), strokeColor)
         }
@@ -2468,24 +2416,21 @@ class FlickKeyboardView @JvmOverloads constructor(
         forceDismissPreview()
         themePopup?.dismiss()
         val containerFill = when (currentTheme) {
-            KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#EEF7FF")
-            KeyboardTheme.DEEP_DARK -> Color.parseColor("#090B10")
+            KeyboardTheme.DEEP_DARK -> Color.parseColor("#121418")
             KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2B303B")
             else -> Color.WHITE
         }
         val containerStroke = when (currentTheme) {
-            KeyboardTheme.LIQUID_GLASS -> "#7DD3FC"
-            KeyboardTheme.DEEP_DARK -> "#1E293B"
+            KeyboardTheme.DEEP_DARK -> "#272A32"
             KeyboardTheme.ONEUI_DARK -> "#334155"
             else -> "#CBD5E1"
         }
         val activeHex = when (currentTheme) {
-            KeyboardTheme.LIQUID_GLASS -> "#0284C7"
-            KeyboardTheme.DEEP_DARK -> "#1D4ED8"
+            KeyboardTheme.DEEP_DARK -> "#2563EB"
             KeyboardTheme.ONEUI_DARK -> "#2563EB"
             else -> "#1A73E8"
         }
-        val rowRadius = minOf(effectiveCornerRadiusPx(), 12f * density)
+        val rowRadius = minOf(cornerRadiusPx, 12f * density)
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -2704,38 +2649,32 @@ class FlickKeyboardView @JvmOverloads constructor(
         val isDark = isDarkSurfaceTheme
         val textMain = if (isDark) Color.WHITE else Color.parseColor("#0F172A")
         val cardFill = when (currentTheme) {
-            KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#DFF0FE")
-            KeyboardTheme.DEEP_DARK -> Color.parseColor("#111622")
+            KeyboardTheme.DEEP_DARK -> Color.parseColor("#1C1E24")
             KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2C303A")
             else -> Color.parseColor("#F1F5F9")
         }
         val subText = when (currentTheme) {
-            KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#0369A1")
             KeyboardTheme.DEEP_DARK -> Color.parseColor("#94A3B8")
             KeyboardTheme.ONEUI_DARK -> Color.parseColor("#94A3B8")
             else -> Color.parseColor("#64748B")
         }
         val rootBgHex = when (currentTheme) {
-            KeyboardTheme.LIQUID_GLASS -> "#EFF7FF"
-            KeyboardTheme.DEEP_DARK -> "#07090E"
+            KeyboardTheme.DEEP_DARK -> "#090A0D"
             KeyboardTheme.ONEUI_DARK -> "#1E2128"
             else -> "#FFFFFF"
         }
         val strokeHex = when (currentTheme) {
-            KeyboardTheme.LIQUID_GLASS -> "#7DD3FC"
-            KeyboardTheme.DEEP_DARK -> "#1E293B"
+            KeyboardTheme.DEEP_DARK -> "#272A32"
             KeyboardTheme.ONEUI_DARK -> "#334155"
             else -> "#CBD5E1"
         }
         val accentHex = when (currentTheme) {
-            KeyboardTheme.LIQUID_GLASS -> "#0284C7"
-            KeyboardTheme.DEEP_DARK -> "#1D4ED8"
+            KeyboardTheme.DEEP_DARK -> "#2563EB"
             KeyboardTheme.ONEUI_DARK -> "#2563EB"
             else -> "#1A73E8"
         }
         val reorderBgHex = when (currentTheme) {
-            KeyboardTheme.LIQUID_GLASS -> "#BAE6FD"
-            KeyboardTheme.DEEP_DARK -> "#1E293B"
+            KeyboardTheme.DEEP_DARK -> "#2D323E"
             KeyboardTheme.ONEUI_DARK -> "#3B4252"
             else -> "#E2E8F0"
         }

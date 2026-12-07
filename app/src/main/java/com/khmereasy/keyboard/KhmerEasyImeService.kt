@@ -2,6 +2,8 @@ package com.khmereasy.keyboard
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
 import android.view.View
@@ -128,6 +130,12 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
             WindowCompat.setDecorFitsSystemWindows(win, true)
             WindowCompat.getInsetsController(win, win.decorView).isAppearanceLightNavigationBars =
                 (theme != KeyboardTheme.ONEUI_DARK && theme != KeyboardTheme.DEEP_DARK)
+            val bgColor = when (theme) {
+                KeyboardTheme.DEEP_DARK -> Color.parseColor("#000000")
+                KeyboardTheme.ONEUI_DARK -> Color.parseColor("#17191E")
+                else -> Color.parseColor("#E4ECF7")
+            }
+            win.setBackgroundDrawable(ColorDrawable(bgColor))
         }
     }
 

@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity() {
         """.trimIndent()
 
         AlertDialog.Builder(this)
-            .setTitle("របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.2.8")
+            .setTitle("របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.2.9")
             .setMessage(guide)
             .setPositiveButton("យល់ព្រម", null)
             .show()

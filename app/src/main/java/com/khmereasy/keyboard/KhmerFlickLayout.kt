@@ -7,13 +7,11 @@ enum class KeyboardMode {
 enum class KeyboardTheme(val id: String, val labelKm: String, val swatchHex: String, val borderHex: String) {
     ONEUI_WHITE("oneui-blue", "ពណ៌ស", "#FFFFFF", "#CBD5E1"),
     ONEUI_DARK("oneui-dark", "ពណ៌ខ្មៅ", "#111827", "#475569"),
-    LIQUID_GLASS("liquid-glass", "Liquid Glass", "#DCEEFF", "#38BDF8"),
-    DEEP_DARK("deep-dark", "Deep Dark", "#000000", "#3B82F6");
+    DEEP_DARK("deep-dark", "Deep Dark", "#000000", "#334155");
 
     companion object {
         fun fromId(id: String?): KeyboardTheme = when (id) {
             "oneui-dark" -> ONEUI_DARK
-            "liquid-glass" -> LIQUID_GLASS
             "deep-dark" -> DEEP_DARK
             else -> ONEUI_WHITE
         }
@@ -21,8 +19,8 @@ enum class KeyboardTheme(val id: String, val labelKm: String, val swatchHex: Str
 }
 
 enum class KeyboardSoundProfile(val id: String, val labelKm: String, val descKm: String) {
-    ONEUI8("oneui8", "Samsung One UI 8+", "Latest Galaxy warm pebble pop"),
-    IOS18("ios18", "iOS 18+ (iPhone)", "Latest iPhone Taptic click"),
+    ONEUI8("oneui8", "Samsung One UI (2026)", "Original Galaxy soft sine tap"),
+    IOS18("ios18", "iOS (iPhone 2026)", "Original iPhone crisp Tock click"),
     GBOARD("gboard", "Gboard (Pixel)", "Clean matte Pixel tap"),
     MECHANICAL("mechanical", "Mechanical Thock", "Deep PBT creamy switch"),
     TYPEWRITER("typewriter", "Classic Typewriter", "Crisp vintage metallic strike"),
@@ -250,7 +248,7 @@ object KhmerFlickLayout {
                 "😯", "😦", "😧", "😮", "😲", "🥱", "😴", "🤤", "😪", "😵",
                 "😵‍💫", "🫨", "🫪", "🤐", "🥴", "🤢", "🤮", "🤧", "😷", "🤒",
                 "🤕", "🤑", "🤠", "😈", "👿", "👹", "👺", "🤡", "💩", "👻",
-                "💀", "☠️", "👽", "👾", "🤖", "🎃", "😺", "😸", "😹", "😻",
+                "💀", "☠️", "👽", "👾", "🤖", "🎃", "🗿", "😺", "😸", "😹", "😻",
                 "😼", "😽", "🙀", "😿", "😾", "🙈", "🙉", "🙊", "💋", "💌",
                 "👋", "🤚", "🖐️", "✋", "🖖", "🫱", "🫲", "🫳", "🫴", "🫷",
                 "🫸", "👌", "🤌", "🤏", "✌️", "🤞", "🫰", "🤟", "🤘", "🤙",
@@ -336,7 +334,7 @@ object KhmerFlickLayout {
                 "🗼", "🏰", "🏯", "🏟️", "🎡", "🎢", "🎠", "⛲", "⛱️", "🏖️",
                 "🏝️", "🏜️", "🌋", "⛰️", "🏔️", "🗻", "🏕️", "⛺", "🛖", "🏠",
                 "🏡", "🏘️", "🏚️", "🏗️", "🏭", "🏢", "🏬", "🏣", "🏤", "🏥",
-                "🏦", "🏨", "🏪", "🏫", "🏩", "💒", "🏛️", "⛪", "🕌", "🛕",
+                "������", "🏨", "🏪", "🏫", "🏩", "💒", "🏛️", "⛪", "🕌", "🛕",
                 "🕍", "⛩️", "🕋", "🌃", "🏙️", "🌄", "🌅", "🌆", "🌇", "🌉",
                 "♨️", "🌌", "🌍", "🌎", "🌏", "🌐", "🧭"
             )
