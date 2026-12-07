@@ -5,8 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
@@ -113,7 +115,9 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var sndDelSysId = 0
     private var sndEnterSysId = 0
 
-    private var activeEmojiCatIndex: Int = 0
+    private var activeEmojiCatIndex: Int = 1
+    private var recentEmojisLoaded: Boolean = false
+    private val recentEmojis = mutableListOf<String>()
     private var suggestions: List<String> = emptyList()
     private val clipboardHistory = mutableListOf<String>()
 
@@ -192,11 +196,12 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var twoFingerAnchorY0 = 0f
     private var twoFingerAnchorX1 = 0f
     private var twoFingerAnchorY1 = 0f
-    private var twoFingerLockAvgY = 0f
+    private var twoFingerLockScreenAvgY = 0f
     private var twoFingerLockBaseProgress = 1f
     private var twoFingerVelTracker: VelocityTracker? = null
     private val oneUiEaseInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
     private var numberRowProgress: Float = if (showNumberRow) 1f else 0f
+    private var measuredRowUnits: Float = if (showNumberRow) 5f else 4f
     private var numberRowAnimator: ValueAnimator? = null
     private var numberRowKeyIds = mutableSetOf<String>()
     private var cachedRingerMode: Int = AudioManager.RINGER_MODE_NORMAL
@@ -245,10 +250,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var previewTextView: TextView? = null
     private var lastPreviewLabel: String = ""
     private var lastPreviewAccent: Boolean = false
-    private var cachedPreviewBgLightNormal: GradientDrawable? = null
-    private var cachedPreviewBgLightAccent: GradientDrawable? = null
-    private var cachedPreviewBgDarkNormal: GradientDrawable? = null
-    private var cachedPreviewBgDarkAccent: GradientDrawable? = null
+    private val previewBgCache = HashMap<String, GradientDrawable>()
     private val idleDismissPreviewRunnable = Runnable {
         previewPopup?.dismiss()
     }
@@ -260,12 +262,26 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var themePopup: PopupWindow? = null
     private var settingsPopup: PopupWindow? = null
 
+    private var isDarkSurfaceTheme: Boolean = false
+    private var accentPrimaryColor: Int = Color.parseColor("#1A73E8")
+    private var flickAccentTextColor: Int = Color.parseColor("#1D4ED8")
+
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val keyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#E2E8F0")
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
+    }
+    private val keySpecularPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.TRANSPARENT
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * density
+    }
+    private val keyGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.TRANSPARENT
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
     }
     private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E2E8F0") }
     private val keyPressedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F1F5F9") }
@@ -274,6 +290,11 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val enterKeyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1A73E8") }
     private val toolbarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val scrollThumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#94A3B8") }
+    private val emptyHintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#64748B")
+        textSize = 13f * density
+        textAlign = Paint.Align.CENTER
+    }
 
     private val topCharPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.BLACK
@@ -322,50 +343,134 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
     private val smileArcRect = RectF()
     private val tempShadowRect = RectF()
+    private val tempSpecularRect = RectF()
 
     private fun isEnglishEffective(): Boolean =
         mode == KeyboardMode.ENGLISH ||
             ((mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) && previousLang == KeyboardMode.ENGLISH)
+
+    private fun effectiveCornerRadiusPx(): Float =
+        if (currentTheme == KeyboardTheme.LIQUID_GLASS) {
+            maxOf(cornerRadiusPx, 13f * density)
+        } else {
+            cornerRadiusPx
+        }
+
+    private fun updateBackgroundShader() {
+        if (currentTheme == KeyboardTheme.LIQUID_GLASS && height > 0) {
+            bgPaint.shader = LinearGradient(
+                0f, 0f, 0f, height.toFloat(),
+                intArrayOf(
+                    Color.parseColor("#E3F0FF"),
+                    Color.parseColor("#CFE4FC"),
+                    Color.parseColor("#C1DAFA")
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            bgPaint.shader = null
+        }
+    }
 
     fun setTheme(theme: KeyboardTheme) {
         currentTheme = theme
         invalidatePreviewBgCache()
         when (theme) {
             KeyboardTheme.ONEUI_WHITE -> {
+                isDarkSurfaceTheme = false
                 bgPaint.color = Color.parseColor("#E4ECF7")
                 keyPaint.color = Color.WHITE
                 keyBorderPaint.color = Color.TRANSPARENT
+                keySpecularPaint.color = Color.TRANSPARENT
+                keyGlowPaint.color = Color.TRANSPARENT
                 keyShadowPaint.color = Color.parseColor("#C2D2EB")
                 keyPressedPaint.color = Color.parseColor("#DCEAFE")
                 keyFlickPaint.color = Color.parseColor("#C7DDFC")
                 actionKeyPaint.color = Color.parseColor("#CDD9EC")
                 enterKeyPaint.color = Color.parseColor("#1A73E8")
                 toolbarPaint.color = Color.parseColor("#EFF4FB")
+                accentPrimaryColor = Color.parseColor("#1A73E8")
+                flickAccentTextColor = Color.parseColor("#1D4ED8")
                 topCharPaint.color = Color.parseColor("#0F172A")
                 bottomCharPaint.color = Color.parseColor("#3B82F6")
                 suggestionPaint.color = Color.parseColor("#1E293B")
                 sugTextPaint.color = suggestionPaint.color
                 sugDividerPaint.color = Color.parseColor("#CBD5E1")
                 scrollThumbPaint.color = Color.parseColor("#60A5FA")
+                emptyHintPaint.color = Color.parseColor("#64748B")
             }
             KeyboardTheme.ONEUI_DARK -> {
+                isDarkSurfaceTheme = true
                 bgPaint.color = Color.parseColor("#17191E")
                 keyPaint.color = Color.parseColor("#2C303A")
                 keyBorderPaint.color = Color.TRANSPARENT
+                keySpecularPaint.color = Color.TRANSPARENT
+                keyGlowPaint.color = Color.TRANSPARENT
                 keyShadowPaint.color = Color.parseColor("#0B0D11")
                 keyPressedPaint.color = Color.parseColor("#243B61")
                 keyFlickPaint.color = Color.parseColor("#1D4ED8")
                 actionKeyPaint.color = Color.parseColor("#22262F")
                 enterKeyPaint.color = Color.parseColor("#2563EB")
                 toolbarPaint.color = Color.parseColor("#1E2128")
+                accentPrimaryColor = Color.parseColor("#2563EB")
+                flickAccentTextColor = Color.WHITE
                 topCharPaint.color = Color.WHITE
                 bottomCharPaint.color = Color.parseColor("#CBD5E1")
                 suggestionPaint.color = Color.WHITE
                 sugTextPaint.color = Color.WHITE
                 sugDividerPaint.color = Color.parseColor("#334155")
                 scrollThumbPaint.color = Color.parseColor("#64748B")
+                emptyHintPaint.color = Color.parseColor("#94A3B8")
+            }
+            KeyboardTheme.LIQUID_GLASS -> {
+                isDarkSurfaceTheme = false
+                bgPaint.color = Color.parseColor("#D4E8FD")
+                keyPaint.color = Color.parseColor("#B8FFFFFF")
+                keyBorderPaint.color = Color.parseColor("#E6FFFFFF")
+                keySpecularPaint.color = Color.parseColor("#99BAE6FD")
+                keyGlowPaint.color = Color.parseColor("#CC38BDF8")
+                keyShadowPaint.color = Color.parseColor("#2A0E7490")
+                keyPressedPaint.color = Color.parseColor("#DEBAE6FD")
+                keyFlickPaint.color = Color.parseColor("#D47DD3FC")
+                actionKeyPaint.color = Color.parseColor("#A6D7EAFC")
+                enterKeyPaint.color = Color.parseColor("#0EA5E9")
+                toolbarPaint.color = Color.parseColor("#CCFFFFFF")
+                accentPrimaryColor = Color.parseColor("#0284C7")
+                flickAccentTextColor = Color.parseColor("#0369A1")
+                topCharPaint.color = Color.parseColor("#0F172A")
+                bottomCharPaint.color = Color.parseColor("#0369A1")
+                suggestionPaint.color = Color.parseColor("#0F172A")
+                sugTextPaint.color = suggestionPaint.color
+                sugDividerPaint.color = Color.parseColor("#9993C5FD")
+                scrollThumbPaint.color = Color.parseColor("#38BDF8")
+                emptyHintPaint.color = Color.parseColor("#0369A1")
+            }
+            KeyboardTheme.DEEP_DARK -> {
+                isDarkSurfaceTheme = true
+                bgPaint.color = Color.parseColor("#000000")
+                keyPaint.color = Color.parseColor("#0D1017")
+                keyBorderPaint.color = Color.parseColor("#1E2533")
+                keySpecularPaint.color = Color.TRANSPARENT
+                keyGlowPaint.color = Color.parseColor("#CC3B82F6")
+                keyShadowPaint.color = Color.parseColor("#000000")
+                keyPressedPaint.color = Color.parseColor("#172554")
+                keyFlickPaint.color = Color.parseColor("#1E3A8A")
+                actionKeyPaint.color = Color.parseColor("#080A0F")
+                enterKeyPaint.color = Color.parseColor("#1D4ED8")
+                toolbarPaint.color = Color.parseColor("#050608")
+                accentPrimaryColor = Color.parseColor("#2563EB")
+                flickAccentTextColor = Color.parseColor("#93C5FD")
+                topCharPaint.color = Color.parseColor("#F8FAFC")
+                bottomCharPaint.color = Color.parseColor("#94A3B8")
+                suggestionPaint.color = Color.parseColor("#F8FAFC")
+                sugTextPaint.color = Color.parseColor("#F8FAFC")
+                sugDividerPaint.color = Color.parseColor("#1E293B")
+                scrollThumbPaint.color = Color.parseColor("#3B82F6")
+                emptyHintPaint.color = Color.parseColor("#64748B")
             }
         }
+        updateBackgroundShader()
         invalidate()
     }
 
@@ -396,11 +501,16 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     fun setNumberRowVisible(visible: Boolean, animate: Boolean = false) {
+        val targetProgress = if (visible) 1f else 0f
+        val targetRows = if (visible) 5f else 4f
         if (!animate) {
             numberRowAnimator?.cancel()
-            val changed = showNumberRow != visible || abs(numberRowProgress - (if (visible) 1f else 0f)) > 0.001f
+            val changed = showNumberRow != visible ||
+                abs(numberRowProgress - targetProgress) > 0.001f ||
+                abs(measuredRowUnits - targetRows) > 0.001f
             showNumberRow = visible
-            numberRowProgress = if (visible) 1f else 0f
+            numberRowProgress = targetProgress
+            measuredRowUnits = targetRows
             if (changed) {
                 requestLayout()
                 buildLayoutRects()
@@ -408,27 +518,36 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
             return
         }
-        if (showNumberRow != visible || abs(numberRowProgress - (if (visible) 1f else 0f)) > 0.001f) {
+        if (showNumberRow != visible ||
+            abs(numberRowProgress - targetProgress) > 0.001f ||
+            abs(measuredRowUnits - targetRows) > 0.001f
+        ) {
             showNumberRow = visible
             animateNumberRowTo(visible)
         }
     }
 
     private fun animateNumberRowTo(visible: Boolean) {
-        val target = if (visible) 1f else 0f
+        val targetProgress = if (visible) 1f else 0f
+        val targetRows = if (visible) 5f else 4f
+        val startProgress = numberRowProgress
+        val startRows = measuredRowUnits
         numberRowAnimator?.cancel()
-        if (abs(numberRowProgress - target) < 0.005f) {
-            numberRowProgress = target
+        if (abs(startProgress - targetProgress) < 0.005f && abs(startRows - targetRows) < 0.005f) {
+            numberRowProgress = targetProgress
+            measuredRowUnits = targetRows
             requestLayout()
             buildLayoutRects()
             invalidate()
             return
         }
-        numberRowAnimator = ValueAnimator.ofFloat(numberRowProgress, target).apply {
+        numberRowAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 240L
             interpolator = oneUiEaseInterpolator
             addUpdateListener { anim ->
-                numberRowProgress = anim.animatedValue as Float
+                val f = anim.animatedValue as Float
+                numberRowProgress = startProgress + (targetProgress - startProgress) * f
+                measuredRowUnits = startRows + (targetRows - startRows) * f
                 requestLayout()
                 buildLayoutRects()
                 invalidate()
@@ -812,7 +931,50 @@ class FlickKeyboardView @JvmOverloads constructor(
         invalidate()
     }
 
+    private fun loadRecentEmojis() {
+        if (recentEmojisLoaded) return
+        recentEmojisLoaded = true
+        val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val raw = prefs.getString("recent_emojis_v1", null) ?: return
+        try {
+            val arr = JSONArray(raw)
+            val loaded = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val s = arr.optString(i, "")
+                if (s.isNotEmpty() && !loaded.contains(s)) {
+                    loaded.add(s)
+                }
+            }
+            recentEmojis.clear()
+            recentEmojis.addAll(loaded.take(35))
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun saveRecentEmojis() {
+        val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val arr = JSONArray()
+        recentEmojis.take(35).forEach { arr.put(it) }
+        prefs.edit().putString("recent_emojis_v1", arr.toString()).apply()
+    }
+
+    private fun recordRecentEmoji(emoji: String) {
+        if (emoji.isEmpty()) return
+        loadRecentEmojis()
+        recentEmojis.remove(emoji)
+        recentEmojis.add(0, emoji)
+        while (recentEmojis.size > 35) {
+            recentEmojis.removeAt(recentEmojis.lastIndex)
+        }
+        saveRecentEmojis()
+    }
+
     private fun getSupportedEmojis(catIndex: Int): List<String> {
+        if (catIndex == 0) {
+            loadRecentEmojis()
+            val filteredRecent = recentEmojis.filter { em -> emojiTextPaint.hasGlyph(em) }
+            return if (filteredRecent.isNotEmpty()) filteredRecent else recentEmojis.toList()
+        }
         supportedEmojiCache[catIndex]?.let { return it }
         val cats = KhmerFlickLayout.samsungEmojiCategories
         val raw = cats.getOrElse(catIndex) { cats.first() }.emojis
@@ -845,13 +1007,14 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val effectiveRows = if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) 5f else (4f + numberRowProgress)
+        val effectiveRows = if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) 5f else measuredRowUnits.coerceIn(4f, 5f)
         val desiredH = (effectiveRows * 52f * density * keyHeightScale + suggestionBarHeightPx + 14f * density).toInt() + paddingTop + paddingBottom
         setMeasuredDimension(w, resolveSize(desiredH, heightMeasureSpec))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        updateBackgroundShader()
         buildLayoutRects()
     }
 
@@ -1136,7 +1299,12 @@ class FlickKeyboardView @JvmOverloads constructor(
         val topInset = paddingTop.toFloat()
         canvas.drawRect(0f, topInset, width.toFloat(), topInset + suggestionBarHeightPx, toolbarPaint)
 
-        canvas.drawRoundRect(settingsBtnRect, 8f * density, 8f * density, actionKeyPaint)
+        val radiusPx = effectiveCornerRadiusPx()
+        val settingsBtnRadius = minOf(radiusPx, 10f * density)
+        canvas.drawRoundRect(settingsBtnRect, settingsBtnRadius, settingsBtnRadius, actionKeyPaint)
+        if (currentTheme == KeyboardTheme.LIQUID_GLASS || currentTheme == KeyboardTheme.DEEP_DARK) {
+            canvas.drawRoundRect(settingsBtnRect, settingsBtnRadius, settingsBtnRadius, keyBorderPaint)
+        }
         val settingsY = settingsBtnRect.centerY() - (suggestionPaint.descent() + suggestionPaint.ascent()) / 2f
         canvas.drawText("⚙", settingsBtnRect.centerX(), settingsY, suggestionPaint)
 
@@ -1163,28 +1331,37 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
 
         if (mode == KeyboardMode.EMOJI && !emojiViewportRect.isEmpty) {
-            canvas.save()
-            canvas.clipRect(emojiViewportRect)
-            canvas.translate(0f, -emojiScrollY)
-            val viewTop = emojiViewportRect.top + emojiScrollY
-            val viewBottom = emojiViewportRect.bottom + emojiScrollY
-            emojiItemRects.forEachIndexed { idx, (emoji, rect) ->
-                if (rect.bottom >= viewTop && rect.top <= viewBottom) {
-                    val isPressed = idx == pressedEmojiIndex
-                    val fill = if (isPressed) keyPressedPaint else keyPaint
-                    if (isPressed) {
-                        canvas.save()
-                        canvas.scale(0.92f, 0.92f, rect.centerX(), rect.centerY())
-                    }
-                    canvas.drawRoundRect(rect, 9f * density, 9f * density, fill)
-                    val y = rect.centerY() - (emojiTextPaint.descent() + emojiTextPaint.ascent()) / 2f
-                    canvas.drawText(emoji, rect.centerX(), y, emojiTextPaint)
-                    if (isPressed) {
-                        canvas.restore()
+            if (emojiItemRects.isEmpty() && activeEmojiCatIndex == 0) {
+                val emptyY = emojiViewportRect.centerY() - (emptyHintPaint.descent() + emptyHintPaint.ascent()) / 2f
+                canvas.drawText("មិនទាន់មាន Emoji ប្រើថ្មីៗទេ", emojiViewportRect.centerX(), emptyY, emptyHintPaint)
+            } else {
+                canvas.save()
+                canvas.clipRect(emojiViewportRect)
+                canvas.translate(0f, -emojiScrollY)
+                val viewTop = emojiViewportRect.top + emojiScrollY
+                val viewBottom = emojiViewportRect.bottom + emojiScrollY
+                val emRadius = maxOf(9f * density, radiusPx * 0.85f)
+                emojiItemRects.forEachIndexed { idx, (emoji, rect) ->
+                    if (rect.bottom >= viewTop && rect.top <= viewBottom) {
+                        val isPressed = idx == pressedEmojiIndex
+                        val fill = if (isPressed) keyPressedPaint else keyPaint
+                        if (isPressed) {
+                            canvas.save()
+                            canvas.scale(0.92f, 0.92f, rect.centerX(), rect.centerY())
+                        }
+                        canvas.drawRoundRect(rect, emRadius, emRadius, fill)
+                        if (currentTheme == KeyboardTheme.LIQUID_GLASS || currentTheme == KeyboardTheme.DEEP_DARK) {
+                            canvas.drawRoundRect(rect, emRadius, emRadius, if (isPressed) keyGlowPaint else keyBorderPaint)
+                        }
+                        val y = rect.centerY() - (emojiTextPaint.descent() + emojiTextPaint.ascent()) / 2f
+                        canvas.drawText(emoji, rect.centerX(), y, emojiTextPaint)
+                        if (isPressed) {
+                            canvas.restore()
+                        }
                     }
                 }
+                canvas.restore()
             }
-            canvas.restore()
 
             if (emojiMaxScrollPx > 1f) {
                 val trackH = emojiViewportRect.height()
@@ -1215,7 +1392,6 @@ class FlickKeyboardView @JvmOverloads constructor(
         for (kr in keyRects) {
             val isAnimNumRowKey = needsKeyClip && numberRowKeyIds.contains(kr.key.id)
             val numAlphaRatio = if (isAnimNumRowKey) ((numberRowProgress - 0.10f) / 0.90f).coerceIn(0f, 1f) else 1f
-            val numAlphaInt = (numAlphaRatio * 255f).toInt().coerceIn(0, 255)
             val numScaleX = if (isAnimNumRowKey) (0.94f + 0.06f * numberRowProgress) else 1f
             val numScaleY = if (isAnimNumRowKey) (0.78f + 0.22f * numberRowProgress) else 1f
 
@@ -1247,16 +1423,49 @@ class FlickKeyboardView @JvmOverloads constructor(
                 canvas.scale(pressScale * numScaleX, pressScale * numScaleY, kr.rect.centerX(), kr.rect.centerY())
             }
 
+            var savedShadowAlpha = 255
+            var savedKeyAlpha = 255
+            var savedPressedAlpha = 255
+            var savedFlickAlpha = 255
+            var savedActionAlpha = 255
+            var savedEnterAlpha = 255
+            var savedBorderAlpha = 255
+            var savedSpecularAlpha = 255
+            var savedGlowAlpha = 255
+            var savedTopAlpha = 255
+            var savedBotAlpha = 255
+            var savedEnterTextAlpha = 255
+
             if (isAnimNumRowKey) {
-                keyShadowPaint.alpha = numAlphaInt
-                keyPaint.alpha = numAlphaInt
-                keyPressedPaint.alpha = numAlphaInt
-                topCharPaint.alpha = numAlphaInt
-                bottomCharPaint.alpha = numAlphaInt
+                savedShadowAlpha = keyShadowPaint.alpha
+                savedKeyAlpha = keyPaint.alpha
+                savedPressedAlpha = keyPressedPaint.alpha
+                savedFlickAlpha = keyFlickPaint.alpha
+                savedActionAlpha = actionKeyPaint.alpha
+                savedEnterAlpha = enterKeyPaint.alpha
+                savedBorderAlpha = keyBorderPaint.alpha
+                savedSpecularAlpha = keySpecularPaint.alpha
+                savedGlowAlpha = keyGlowPaint.alpha
+                savedTopAlpha = topCharPaint.alpha
+                savedBotAlpha = bottomCharPaint.alpha
+                savedEnterTextAlpha = enterTextPaint.alpha
+
+                keyShadowPaint.alpha = (savedShadowAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                keyPaint.alpha = (savedKeyAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                keyPressedPaint.alpha = (savedPressedAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                keyFlickPaint.alpha = (savedFlickAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                actionKeyPaint.alpha = (savedActionAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                enterKeyPaint.alpha = (savedEnterAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                keyBorderPaint.alpha = (savedBorderAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                keySpecularPaint.alpha = (savedSpecularAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                keyGlowPaint.alpha = (savedGlowAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                topCharPaint.alpha = (savedTopAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                bottomCharPaint.alpha = (savedBotAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
+                enterTextPaint.alpha = (savedEnterTextAlpha * numAlphaRatio).toInt().coerceIn(0, 255)
             }
 
             tempShadowRect.set(kr.rect.left, kr.rect.top + 1.5f * density, kr.rect.right, kr.rect.bottom + 1.5f * density)
-            canvas.drawRoundRect(tempShadowRect, cornerRadiusPx, cornerRadiusPx, keyShadowPaint)
+            canvas.drawRoundRect(tempShadowRect, radiusPx, radiusPx, keyShadowPaint)
 
             val fillPaint = when {
                 isBlueKey -> enterKeyPaint
@@ -1268,7 +1477,21 @@ class FlickKeyboardView @JvmOverloads constructor(
                     kr.key.role == KeyRole.SPACE_LEFT_PUNCT || kr.key.role == KeyRole.SPACE_RIGHT_PUNCT -> keyPaint
                 else -> actionKeyPaint
             }
-            canvas.drawRoundRect(kr.rect, cornerRadiusPx, cornerRadiusPx, fillPaint)
+            canvas.drawRoundRect(kr.rect, radiusPx, radiusPx, fillPaint)
+
+            if (currentTheme == KeyboardTheme.LIQUID_GLASS) {
+                val strokePaint = if (isPressed || isReleasing || isFlickEngaged || isActiveEmojiCat) keyGlowPaint else keyBorderPaint
+                canvas.drawRoundRect(kr.rect, radiusPx, radiusPx, strokePaint)
+                if (!isBlueKey && !isPressed && !isReleasing && !isFlickEngaged && !isActiveEmojiCat) {
+                    val inset = 1.5f * density
+                    tempSpecularRect.set(kr.rect.left + inset, kr.rect.top + inset, kr.rect.right - inset, kr.rect.bottom - inset)
+                    val specRadius = (radiusPx - inset).coerceAtLeast(2f)
+                    canvas.drawRoundRect(tempSpecularRect, specRadius, specRadius, keySpecularPaint)
+                }
+            } else if (currentTheme == KeyboardTheme.DEEP_DARK) {
+                val strokePaint = if (isPressed || isReleasing || isFlickEngaged || isActiveEmojiCat) keyGlowPaint else keyBorderPaint
+                canvas.drawRoundRect(kr.rect, radiusPx, radiusPx, strokePaint)
+            }
 
             if (kr.key.role == KeyRole.EMOJI_TOGGLE) {
                 drawEmojiOutlineIcon(canvas, kr.rect, if (isBlueActiveKey) Color.WHITE else topCharPaint.color)
@@ -1279,17 +1502,17 @@ class FlickKeyboardView @JvmOverloads constructor(
                 val topY = kr.rect.top + kr.rect.height() * 0.41f - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
                 val botY = kr.rect.top + kr.rect.height() * 0.77f - (bottomCharPaint.descent() + bottomCharPaint.ascent()) / 2f
                 if (flickProg > 0.05f) {
-                    val savedTopAlpha = topCharPaint.alpha
+                    val savedTopAlphaInner = topCharPaint.alpha
                     val savedBotSize = bottomCharPaint.textSize
                     val savedBotColor = bottomCharPaint.color
-                    topCharPaint.alpha = (savedTopAlpha * (1f - 0.68f * flickProg)).toInt().coerceIn(0, 255)
+                    topCharPaint.alpha = (savedTopAlphaInner * (1f - 0.68f * flickProg)).toInt().coerceIn(0, 255)
                     canvas.drawText(kr.key.top, kr.rect.centerX(), topY, topCharPaint)
-                    topCharPaint.alpha = savedTopAlpha
+                    topCharPaint.alpha = savedTopAlphaInner
 
                     val boostScale = 1f + 0.32f * flickProg
                     bottomCharPaint.textSize = savedBotSize * boostScale
                     if (isFlickEngaged) {
-                        bottomCharPaint.color = if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE else Color.parseColor("#1D4ED8")
+                        bottomCharPaint.color = flickAccentTextColor
                     }
                     val liftedBotY = botY - (4.5f * density * flickProg)
                     canvas.drawText(kr.key.bottom, kr.rect.centerX(), liftedBotY, bottomCharPaint)
@@ -1314,11 +1537,18 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
 
             if (isAnimNumRowKey) {
-                keyShadowPaint.alpha = 255
-                keyPaint.alpha = 255
-                keyPressedPaint.alpha = 255
-                topCharPaint.alpha = 255
-                bottomCharPaint.alpha = 255
+                keyShadowPaint.alpha = savedShadowAlpha
+                keyPaint.alpha = savedKeyAlpha
+                keyPressedPaint.alpha = savedPressedAlpha
+                keyFlickPaint.alpha = savedFlickAlpha
+                actionKeyPaint.alpha = savedActionAlpha
+                enterKeyPaint.alpha = savedEnterAlpha
+                keyBorderPaint.alpha = savedBorderAlpha
+                keySpecularPaint.alpha = savedSpecularAlpha
+                keyGlowPaint.alpha = savedGlowAlpha
+                topCharPaint.alpha = savedTopAlpha
+                bottomCharPaint.alpha = savedBotAlpha
+                enterTextPaint.alpha = savedEnterTextAlpha
             }
 
             if (needsTransform) {
@@ -1360,9 +1590,13 @@ class FlickKeyboardView @JvmOverloads constructor(
         twoFingerDidDecide = true
         twoFingerVelTracker?.computeCurrentVelocity(1000, maxFlingVelocity.toFloat())
         val vy = twoFingerVelTracker?.yVelocity ?: 0f
+        val dragDeltaProgress = abs(numberRowProgress - twoFingerLockBaseProgress)
         val targetVisible = when {
-            vy < -180f * density -> true
-            vy > 180f * density -> false
+            vy < -220f * density -> true
+            vy > 220f * density -> false
+            dragDeltaProgress > 0.06f -> {
+                if (twoFingerLockBaseProgress < 0.5f) numberRowProgress >= 0.30f else numberRowProgress > 0.70f
+            }
             twoFingerDirection < 0 -> true
             twoFingerDirection > 0 -> false
             else -> numberRowProgress >= 0.5f
@@ -1592,6 +1826,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                     if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) {
                         previousLang = mode
                     }
+                    loadRecentEmojis()
+                    activeEmojiCatIndex = if (recentEmojis.isNotEmpty()) 0 else 1
                     emojiScrollY = 0f
                     emojiScroller.abortAnimation()
                     KeyboardMode.EMOJI
@@ -1600,12 +1836,16 @@ class FlickKeyboardView @JvmOverloads constructor(
                 buildLayoutRects()
             }
             KeyRole.EMOJI_CAT_TAB -> {
-                activeEmojiCatIndex = ps.keyRect.key.bottom?.toIntOrNull() ?: 0
+                activeEmojiCatIndex = ps.keyRect.key.bottom?.toIntOrNull() ?: 1
                 emojiScrollY = 0f
                 emojiScroller.abortAnimation()
                 buildLayoutRects()
             }
-            KeyRole.EMOJI_ITEM -> listener?.onCommitText(ps.keyRect.key.top)
+            KeyRole.EMOJI_ITEM -> {
+                recordRecentEmoji(ps.keyRect.key.top)
+                if (activeEmojiCatIndex == 0) buildLayoutRects()
+                listener?.onCommitText(ps.keyRect.key.top)
+            }
             KeyRole.BACKSPACE -> Unit
             KeyRole.ENTER -> listener?.onEnter()
         }
@@ -1697,8 +1937,13 @@ class FlickKeyboardView @JvmOverloads constructor(
                             emojiItemRects.indexOfFirst { it.second.contains(event.x, event.y + emojiScrollY) }
                         }
                         if (idx in emojiItemRects.indices) {
+                            val chosen = emojiItemRects[idx].first
                             triggerKeyFeedback(KeyRole.CHARACTER)
-                            listener?.onCommitText(emojiItemRects[idx].first)
+                            recordRecentEmoji(chosen)
+                            if (activeEmojiCatIndex == 0) {
+                                buildLayoutRects()
+                            }
+                            listener?.onCommitText(chosen)
                         }
                     }
                     emojiTouchTracking = false
@@ -1725,11 +1970,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                     if (twoFingerGestureLocked && !twoFingerDidDecide) {
                         twoFingerVelTracker?.addMovement(event)
                         if (event.pointerCount >= 2) {
-                            val curAvgY = (event.getY(0) + event.getY(1)) / 2f
-                            val deltaY = curAvgY - twoFingerLockAvgY
-                            val dragSpan = 46f * density
+                            val rawOff = event.rawY - event.y
+                            val curScreenAvgY = ((event.getY(0) + event.getY(1)) / 2f) + rawOff
+                            val deltaY = curScreenAvgY - twoFingerLockScreenAvgY
+                            val dragSpan = 56f * density
                             numberRowProgress = (twoFingerLockBaseProgress - deltaY / dragSpan).coerceIn(0f, 1f)
-                            requestLayout()
                             buildLayoutRects()
                             invalidate()
                         }
@@ -1871,7 +2116,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 twoFingerDidDecide = false
                                 twoFingerDirection = if (sameUp) -1 else 1
                                 twoFingerLockBaseProgress = numberRowProgress
-                                twoFingerLockAvgY = (event.getY(idx0) + event.getY(idx1)) / 2f
+                                val rawOff = event.rawY - event.y
+                                twoFingerLockScreenAvgY = ((event.getY(idx0) + event.getY(idx1)) / 2f) + rawOff
                                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                                 repeatHandler.removeCallbacks(longPressThemeRunnable)
                                 repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
@@ -1985,6 +2231,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             suppressTouchUntilAllUp = true
                             twoFingerDidDecide = false
                             twoFingerDirection = if (fastUp) -1 else 1
+                            twoFingerLockBaseProgress = numberRowProgress
                             repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                             repeatHandler.removeCallbacks(longPressThemeRunnable)
                             repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
@@ -2089,44 +2336,38 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     private fun invalidatePreviewBgCache() {
-        cachedPreviewBgLightNormal = null
-        cachedPreviewBgLightAccent = null
-        cachedPreviewBgDarkNormal = null
-        cachedPreviewBgDarkAccent = null
+        previewBgCache.clear()
     }
 
     private fun getPreviewBackground(isAccent: Boolean): GradientDrawable {
-        val isDark = currentTheme == KeyboardTheme.ONEUI_DARK
-        when {
-            !isDark && !isAccent -> cachedPreviewBgLightNormal?.let { return it }
-            !isDark && isAccent -> cachedPreviewBgLightAccent?.let { return it }
-            isDark && !isAccent -> cachedPreviewBgDarkNormal?.let { return it }
-            else -> cachedPreviewBgDarkAccent?.let { return it }
-        }
+        val cacheKey = "${currentTheme.id}_$isAccent"
+        previewBgCache[cacheKey]?.let { return it }
         val fillColor = when {
-            isAccent && isDark -> Color.parseColor("#2563EB")
+            isAccent && currentTheme == KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#0EA5E9")
+            isAccent && currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#1D4ED8")
+            isAccent && currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2563EB")
             isAccent -> Color.parseColor("#1A73E8")
-            isDark -> Color.parseColor("#383E4B")
+            currentTheme == KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#EBF5FF")
+            currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#111827")
+            currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#383E4B")
             else -> Color.WHITE
         }
         val strokeColor = when {
-            isAccent && isDark -> Color.parseColor("#60A5FA")
+            isAccent && currentTheme == KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#BAE6FD")
+            isAccent && (currentTheme == KeyboardTheme.ONEUI_DARK || currentTheme == KeyboardTheme.DEEP_DARK) -> Color.parseColor("#60A5FA")
             isAccent -> Color.parseColor("#1D4ED8")
-            isDark -> Color.parseColor("#4B5563")
+            currentTheme == KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#7DD3FC")
+            currentTheme == KeyboardTheme.DEEP_DARK -> Color.parseColor("#2563EB")
+            currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#4B5563")
             else -> Color.parseColor("#CBD5E1")
         }
         val drawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = cornerRadiusPx
+            cornerRadius = effectiveCornerRadiusPx()
             setColor(fillColor)
-            setStroke((1f * density).toInt().coerceAtLeast(1), strokeColor)
+            setStroke((1.2f * density).toInt().coerceAtLeast(1), strokeColor)
         }
-        when {
-            !isDark && !isAccent -> cachedPreviewBgLightNormal = drawable
-            !isDark && isAccent -> cachedPreviewBgLightAccent = drawable
-            isDark && !isAccent -> cachedPreviewBgDarkNormal = drawable
-            else -> cachedPreviewBgDarkAccent = drawable
-        }
+        previewBgCache[cacheKey] = drawable
         return drawable
     }
 
@@ -2160,7 +2401,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         tv.background = getPreviewBackground(isAccent)
         tv.setTextColor(
-            if (isAccent || currentTheme == KeyboardTheme.ONEUI_DARK) Color.WHITE else Color.parseColor("#0F172A")
+            if (isAccent || isDarkSurfaceTheme) Color.WHITE else Color.parseColor("#0F172A")
         )
 
         val loc = IntArray(2)
@@ -2226,14 +2467,34 @@ class FlickKeyboardView @JvmOverloads constructor(
     private fun showThemePickerPopup(kr: KeyRect) {
         forceDismissPreview()
         themePopup?.dismiss()
+        val containerFill = when (currentTheme) {
+            KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#EEF7FF")
+            KeyboardTheme.DEEP_DARK -> Color.parseColor("#090B10")
+            KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2B303B")
+            else -> Color.WHITE
+        }
+        val containerStroke = when (currentTheme) {
+            KeyboardTheme.LIQUID_GLASS -> "#7DD3FC"
+            KeyboardTheme.DEEP_DARK -> "#1E293B"
+            KeyboardTheme.ONEUI_DARK -> "#334155"
+            else -> "#CBD5E1"
+        }
+        val activeHex = when (currentTheme) {
+            KeyboardTheme.LIQUID_GLASS -> "#0284C7"
+            KeyboardTheme.DEEP_DARK -> "#1D4ED8"
+            KeyboardTheme.ONEUI_DARK -> "#2563EB"
+            else -> "#1A73E8"
+        }
+        val rowRadius = minOf(effectiveCornerRadiusPx(), 12f * density)
+
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             val pad = (8 * density).toInt()
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
-                setColor(if (currentTheme == KeyboardTheme.ONEUI_DARK) Color.parseColor("#2B303B") else Color.WHITE)
-                cornerRadius = 14f * density
-                setStroke((1 * density).toInt(), Color.parseColor("#CBD5E1"))
+                setColor(containerFill)
+                cornerRadius = 16f * density
+                setStroke((1 * density).toInt(), Color.parseColor(containerStroke))
             }
             elevation = 12f * density
         }
@@ -2248,8 +2509,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                 setPadding(hPad, vPad, hPad, vPad)
                 if (isSelected) {
                     background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#1A73E8"))
-                        cornerRadius = 10f * density
+                        setColor(Color.parseColor(activeHex))
+                        cornerRadius = rowRadius
                     }
                 }
                 setOnClickListener {
@@ -2281,8 +2542,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                 setTextColor(
                     when {
                         isSelected -> Color.WHITE
-                        currentTheme == KeyboardTheme.ONEUI_DARK -> Color.parseColor("#F1F5F9")
-                        else -> Color.parseColor("#000000")
+                        isDarkSurfaceTheme -> Color.parseColor("#F1F5F9")
+                        else -> Color.parseColor("#0F172A")
                     }
                 )
             }
@@ -2302,8 +2563,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             container.addView(row)
         }
 
-        val popupW = (164 * density).toInt()
-        val popupH = (104 * density).toInt()
+        val popupW = (186 * density).toInt()
+        val popupH = ((KeyboardTheme.entries.size * 42 + 20) * density).toInt()
         val popup = PopupWindow(container, popupW, popupH, false).apply {
             isTouchable = true
             isOutsideTouchable = true
@@ -2440,19 +2701,53 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
-        val isDark = currentTheme == KeyboardTheme.ONEUI_DARK
+        val isDark = isDarkSurfaceTheme
         val textMain = if (isDark) Color.WHITE else Color.parseColor("#0F172A")
-        val cardFill = if (isDark) Color.parseColor("#2C303A") else Color.parseColor("#F1F5F9")
-        val subText = if (isDark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+        val cardFill = when (currentTheme) {
+            KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#DFF0FE")
+            KeyboardTheme.DEEP_DARK -> Color.parseColor("#111622")
+            KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2C303A")
+            else -> Color.parseColor("#F1F5F9")
+        }
+        val subText = when (currentTheme) {
+            KeyboardTheme.LIQUID_GLASS -> Color.parseColor("#0369A1")
+            KeyboardTheme.DEEP_DARK -> Color.parseColor("#94A3B8")
+            KeyboardTheme.ONEUI_DARK -> Color.parseColor("#94A3B8")
+            else -> Color.parseColor("#64748B")
+        }
+        val rootBgHex = when (currentTheme) {
+            KeyboardTheme.LIQUID_GLASS -> "#EFF7FF"
+            KeyboardTheme.DEEP_DARK -> "#07090E"
+            KeyboardTheme.ONEUI_DARK -> "#1E2128"
+            else -> "#FFFFFF"
+        }
+        val strokeHex = when (currentTheme) {
+            KeyboardTheme.LIQUID_GLASS -> "#7DD3FC"
+            KeyboardTheme.DEEP_DARK -> "#1E293B"
+            KeyboardTheme.ONEUI_DARK -> "#334155"
+            else -> "#CBD5E1"
+        }
+        val accentHex = when (currentTheme) {
+            KeyboardTheme.LIQUID_GLASS -> "#0284C7"
+            KeyboardTheme.DEEP_DARK -> "#1D4ED8"
+            KeyboardTheme.ONEUI_DARK -> "#2563EB"
+            else -> "#1A73E8"
+        }
+        val reorderBgHex = when (currentTheme) {
+            KeyboardTheme.LIQUID_GLASS -> "#BAE6FD"
+            KeyboardTheme.DEEP_DARK -> "#1E293B"
+            KeyboardTheme.ONEUI_DARK -> "#3B4252"
+            else -> "#E2E8F0"
+        }
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             val pad = (10 * density).toInt()
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
-                setColor(if (isDark) Color.parseColor("#1E2128") else Color.WHITE)
+                setColor(Color.parseColor(rootBgHex))
                 cornerRadius = 16f * density
-                setStroke((1 * density).toInt(), Color.parseColor(if (isDark) "#334155" else "#CBD5E1"))
+                setStroke((1 * density).toInt(), Color.parseColor(strokeHex))
             }
             elevation = 14f * density
         }
@@ -2542,7 +2837,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 setTextColor(Color.WHITE)
                 setPadding((7 * density).toInt(), (2 * density).toInt(), (7 * density).toInt(), (2 * density).toInt())
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor(if (isOn) "#1A73E8" else "#94A3B8"))
+                    setColor(Color.parseColor(if (isOn) accentHex else "#94A3B8"))
                     cornerRadius = 8f * density
                 }
             })
@@ -2611,7 +2906,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             val valTv = TextView(context).apply {
                 text = valueLabel
                 textSize = 12f
-                setTextColor(Color.parseColor("#1A73E8"))
+                setTextColor(Color.parseColor(accentHex))
             }
             header.addView(valTv)
             bodyList.addView(header)
@@ -2669,7 +2964,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
                     setTextColor(if (selected) Color.WHITE else textMain)
                     background = GradientDrawable().apply {
-                        setColor(if (selected) Color.parseColor("#1A73E8") else cardFill)
+                        setColor(if (selected) Color.parseColor(accentHex) else cardFill)
                         cornerRadius = 9f * density
                     }
                     setOnClickListener {
@@ -2689,7 +2984,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
             editBtn.setTextColor(if (isEditMode) Color.WHITE else textMain)
             editBtn.background = GradientDrawable().apply {
-                setColor(if (isEditMode) Color.parseColor("#1A73E8") else cardFill)
+                setColor(if (isEditMode) Color.parseColor(accentHex) else cardFill)
                 cornerRadius = 9f * density
             }
 
@@ -2723,14 +3018,14 @@ class FlickKeyboardView @JvmOverloads constructor(
                         textSize = 12.5f
                         setTextColor(textMain)
                     })
-                    row.addView(makeReorderButton("▲", idx > 0, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                    row.addView(makeReorderButton("▲", idx > 0, reorderBgHex, textMain) {
                         val tmp = tabOrder[idx - 1]
                         tabOrder[idx - 1] = tabOrder[idx]
                         tabOrder[idx] = tmp
                         saveSettingsOrder()
                         renderAll()
                     })
-                    row.addView(makeReorderButton("▼", idx < tabOrder.size - 1, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                    row.addView(makeReorderButton("▼", idx < tabOrder.size - 1, reorderBgHex, textMain) {
                         val tmp = tabOrder[idx + 1]
                         tabOrder[idx + 1] = tabOrder[idx]
                         tabOrder[idx] = tmp
@@ -2771,21 +3066,21 @@ class FlickKeyboardView @JvmOverloads constructor(
                     row.addView(makeReorderButton(
                         if (visible) "Show" else "Hide",
                         true,
-                        if (visible) "#1A73E8" else "#94A3B8",
+                        if (visible) accentHex else "#94A3B8",
                         Color.WHITE
                     ) {
                         if (visible) hiddenToggles.add(id) else hiddenToggles.remove(id)
                         saveSettingsOrder()
                         renderAll()
                     })
-                    row.addView(makeReorderButton("▲", idx > 0, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                    row.addView(makeReorderButton("▲", idx > 0, reorderBgHex, textMain) {
                         val tmp = toggleOrder[idx - 1]
                         toggleOrder[idx - 1] = toggleOrder[idx]
                         toggleOrder[idx] = tmp
                         saveSettingsOrder()
                         renderAll()
                     })
-                    row.addView(makeReorderButton("▼", idx < toggleOrder.size - 1, if (isDark) "#3B4252" else "#E2E8F0", textMain) {
+                    row.addView(makeReorderButton("▼", idx < toggleOrder.size - 1, reorderBgHex, textMain) {
                         val tmp = toggleOrder[idx + 1]
                         toggleOrder[idx + 1] = toggleOrder[idx]
                         toggleOrder[idx] = tmp
@@ -2828,7 +3123,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 tabHeader.addView(TextView(context).apply {
                     text = "← Back"
                     textSize = 11.5f
-                    setTextColor(Color.parseColor("#1A73E8"))
+                    setTextColor(Color.parseColor(accentHex))
                     setPadding((6 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
                     setOnClickListener {
                         activeTabId = null
@@ -2987,7 +3282,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                     }
                                     setPadding((9 * density).toInt(), (7 * density).toInt(), (9 * density).toInt(), (7 * density).toInt())
                                     background = GradientDrawable().apply {
-                                        setColor(if (selected) Color.parseColor("#1A73E8") else cardFill)
+                                        setColor(if (selected) Color.parseColor(accentHex) else cardFill)
                                         cornerRadius = 10f * density
                                     }
                                     setOnClickListener {

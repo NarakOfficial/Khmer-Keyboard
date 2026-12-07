@@ -127,7 +127,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         window?.window?.let { win ->
             WindowCompat.setDecorFitsSystemWindows(win, true)
             WindowCompat.getInsetsController(win, win.decorView).isAppearanceLightNavigationBars =
-                (theme != KeyboardTheme.ONEUI_DARK)
+                (theme != KeyboardTheme.ONEUI_DARK && theme != KeyboardTheme.DEEP_DARK)
         }
     }
 
