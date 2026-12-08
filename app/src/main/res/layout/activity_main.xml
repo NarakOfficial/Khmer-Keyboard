@@ -10,6 +10,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:focusableInTouchMode="true"
         android:orientation="vertical"
         android:padding="16dp">
 
@@ -340,45 +341,39 @@
                     android:layout_marginTop="2dp"
                     android:max="60"
                     android:progress="20" />
+            </LinearLayout>
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+            <LinearLayout
+                android:id="@+id/btnOpenTextColorPicker"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="10dp">
+
+                <TextView
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_weight="1"
+                    android:text="🎨 ពណ៌តួអក្សរ (លើ / ក្រោម)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
 
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="ពណ៌តួអក្សរលើក្តារចុច"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
+                <View
+                    android:id="@+id/viewTopTextColorDot"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginEnd="6dp" />
 
-                    <View
-                        android:id="@+id/viewCustomTextColorDot"
-                        android:layout_width="14dp"
-                        android:layout_height="14dp"
-                        android:layout_marginEnd="6dp" />
-
-                    <TextView
-                        android:id="@+id/tvCustomTextColorHex"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="#FFFFFF"
-                        android:textColor="@color/text_primary"
-                        android:textSize="11.5sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/layoutTextColorSwatches"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal" />
+                <View
+                    android:id="@+id/viewBottomTextColorDot"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp" />
             </LinearLayout>
         </LinearLayout>
 

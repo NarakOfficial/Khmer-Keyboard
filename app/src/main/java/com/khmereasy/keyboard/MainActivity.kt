@@ -7,11 +7,16 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.ImageDecoder
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -34,6 +39,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONArray
 import java.io.File
 import java.io.FileOutputStream
 
@@ -52,9 +58,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnClearCustomBg: TextView
     private lateinit var tvCustomOpacityValue: TextView
     private lateinit var seekCustomKeyOpacity: SeekBar
-    private lateinit var viewCustomTextColorDot: View
-    private lateinit var tvCustomTextColorHex: TextView
-    private lateinit var layoutTextColorSwatches: LinearLayout
+    private lateinit var btnOpenTextColorPicker: View
+    private lateinit var viewTopTextColorDot: View
+    private lateinit var viewBottomTextColorDot: View
 
     private val pickCustomBgLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -112,9 +118,9 @@ class MainActivity : AppCompatActivity() {
         btnClearCustomBg = findViewById(R.id.btnClearCustomBg)
         tvCustomOpacityValue = findViewById(R.id.tvCustomOpacityValue)
         seekCustomKeyOpacity = findViewById(R.id.seekCustomKeyOpacity)
-        viewCustomTextColorDot = findViewById(R.id.viewCustomTextColorDot)
-        tvCustomTextColorHex = findViewById(R.id.tvCustomTextColorHex)
-        layoutTextColorSwatches = findViewById(R.id.layoutTextColorSwatches)
+        btnOpenTextColorPicker = findViewById(R.id.btnOpenTextColorPicker)
+        viewTopTextColorDot = findViewById(R.id.viewTopTextColorDot)
+        viewBottomTextColorDot = findViewById(R.id.viewBottomTextColorDot)
 
         etTestBox = findViewById(R.id.etTestBox)
         etTestBox.background = GradientDrawable().apply {
@@ -132,6 +138,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         val density = resources.displayMetrics.density
+        btnOpenTextColorPicker.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#F8FAFC"))
+            cornerRadius = 12f * density
+            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#E2E8F0"))
+        }
+        btnOpenTextColorPicker.setOnClickListener {
+            showCustomTextColorDialog()
+        }
         btnPickCustomBg.background = GradientDrawable().apply {
             setColor(Color.parseColor("#4F46E5"))
             cornerRadius = 10f * density
@@ -612,7 +626,11 @@ class MainActivity : AppCompatActivity() {
         val curPanX = prefs.getFloat("custom_bg_pan_x", 0f).coerceIn(-1f, 1f)
         val curPanY = prefs.getFloat("custom_bg_pan_y", 0f).coerceIn(-1f, 1f)
         val keyAlpha = prefs.getFloat("custom_bg_key_alpha", 0.28f).coerceIn(0.08f, 0.68f)
-        val keyTextColor = prefs.getInt("custom_key_text_color", Color.WHITE)
+        val keyTextColor = if (prefs.getBoolean("custom_top_text_enabled", false)) {
+            prefs.getInt("custom_top_text_color", Color.WHITE)
+        } else {
+            Color.WHITE
+        }
         val density = resources.displayMetrics.density
 
         val container = LinearLayout(this).apply {
@@ -737,7 +755,6 @@ class MainActivity : AppCompatActivity() {
                     .apply()
                 refreshThemeSelectionUi()
                 Toast.makeText(this, "បានរក្សាទុកទីតាំង និងពង្រីករួចរាល់!", Toast.LENGTH_SHORT).show()
-                etTestBox.requestFocus()
             }
             .setNegativeButton("បិទ", null)
             .create()
@@ -745,98 +762,840 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun showCustomTextColorDialog() {
-        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        val initial = prefs.getInt("custom_key_text_color", Color.WHITE)
-        var r = Color.red(initial)
-        var g = Color.green(initial)
-        var b = Color.blue(initial)
-        val density = resources.displayMetrics.density
+    private fun defaultColorsForTheme(theme: KeyboardTheme): Pair<Int, Int> = when (theme) {
+        KeyboardTheme.ONEUI_WHITE -> Color.parseColor("#0F172A") to Color.parseColor("#3B82F6")
+        KeyboardTheme.ONEUI_DARK -> Color.WHITE to Color.parseColor("#CBD5E1")
+        KeyboardTheme.DEEP_DARK -> Color.parseColor("#F1F5F9") to Color.parseColor("#94A3B8")
+        KeyboardTheme.CUSTOM -> Color.WHITE to Color.argb(200, 255, 255, 255)
+    }
 
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (16 * density).toInt()
-            setPadding(pad, (12 * density).toInt(), pad, (6 * density).toInt())
+    private fun previewKeyBgForTheme(theme: KeyboardTheme): Int = when (theme) {
+        KeyboardTheme.ONEUI_WHITE -> Color.WHITE
+        KeyboardTheme.ONEUI_DARK -> Color.parseColor("#2C303A")
+        KeyboardTheme.DEEP_DARK -> Color.parseColor("#1C1E24")
+        KeyboardTheme.CUSTOM -> Color.parseColor("#1C2436")
+    }
+
+    private fun hideSoftKeyboardNow() {
+        try {
+            etTestBox.clearFocus()
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(etTestBox.windowToken, 0)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun buildPaletteGridColors(): Array<IntArray> {
+        val hues = floatArrayOf(0f, 30f, 60f, 120f, 150f, 180f, 210f, 240f, 270f, 300f)
+        val tints = floatArrayOf(0.78f, 0.58f, 0.38f, 0.18f, 0f)
+        val shades = floatArrayOf(0.80f, 0.62f, 0.45f, 0.30f, 0.18f)
+        val hsv = FloatArray(3)
+        return Array(10) { r ->
+            IntArray(11) { c ->
+                if (c == 0) {
+                    val g = ((1f - r / 9f) * 255f).toInt().coerceIn(0, 255)
+                    Color.rgb(g, g, g)
+                } else {
+                    hsv[0] = hues[c - 1]
+                    hsv[1] = 1f
+                    hsv[2] = 1f
+                    val base = Color.HSVToColor(hsv)
+                    val br = Color.red(base)
+                    val bg = Color.green(base)
+                    val bb = Color.blue(base)
+                    if (r < 5) {
+                        val t = tints[r]
+                        Color.rgb(
+                            (br + (255 - br) * t).toInt().coerceIn(0, 255),
+                            (bg + (255 - bg) * t).toInt().coerceIn(0, 255),
+                            (bb + (255 - bb) * t).toInt().coerceIn(0, 255)
+                        )
+                    } else {
+                        val f = shades[r - 5]
+                        Color.rgb(
+                            (br * f).toInt().coerceIn(0, 255),
+                            (bg * f).toInt().coerceIn(0, 255),
+                            (bb * f).toInt().coerceIn(0, 255)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun drawCheckerboard(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, cellSize: Float) {
+        val pLight = Paint().apply { color = Color.parseColor("#D4D4D8") }
+        val pDark = Paint().apply { color = Color.parseColor("#9CA3AF") }
+        canvas.drawRect(left, top, right, bottom, pLight)
+        var y = top
+        var row = 0
+        while (y < bottom) {
+            var x = left
+            var col = row % 2
+            while (x < right) {
+                if (col % 2 == 1) {
+                    canvas.drawRect(
+                        x,
+                        y,
+                        minOf(right, x + cellSize),
+                        minOf(bottom, y + cellSize),
+                        pDark
+                    )
+                }
+                x += cellSize
+                col++
+            }
+            y += cellSize
+            row++
+        }
+    }
+
+    private inner class ColorGridView(
+        context: Context,
+        private val palette: Array<IntArray>,
+        private val onPickRgb: (Int) -> Unit
+    ) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f * density
+            color = Color.WHITE
+        }
+        private val selShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.8f * density
+            color = Color.argb(115, 0, 0, 0)
+        }
+        private val clipPath = Path()
+        private val boundsRect = RectF()
+        private val selRect = RectF()
+        var selectedRgb: Int = Color.WHITE
+            set(value) {
+                field = value and 0x00FFFFFF
+                invalidate()
+            }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = MeasureSpec.getSize(widthMeasureSpec).coerceAtLeast((220 * density).toInt())
+            val h = (w * 10f / 11f).toInt()
+            setMeasuredDimension(w, h)
         }
 
-        val previewBox = TextView(this).apply {
-            text = "ឆ ឈ ក ខ A B C 1 2 3"
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setPadding((12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt())
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cw = width / 11f
+            val ch = height / 10f
+            boundsRect.set(0f, 0f, width.toFloat(), height.toFloat())
+            clipPath.reset()
+            clipPath.addRoundRect(boundsRect, 6f * density, 6f * density, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clipPath)
+            var selR = -1
+            var selC = -1
+            for (r in 0 until 10) {
+                for (c in 0 until 11) {
+                    val col = palette[r][c]
+                    cellPaint.color = col
+                    canvas.drawRect(c * cw, r * ch, (c + 1) * cw + 0.5f, (r + 1) * ch + 0.5f, cellPaint)
+                    if ((col and 0x00FFFFFF) == selectedRgb) {
+                        selR = r
+                        selC = c
+                    }
+                }
+            }
+            canvas.restore()
+            if (selR >= 0 && selC >= 0) {
+                val inset = 1.5f * density
+                selRect.set(
+                    selC * cw + inset,
+                    selR * ch + inset,
+                    (selC + 1) * cw - inset,
+                    (selR + 1) * ch - inset
+                )
+                canvas.drawRoundRect(selRect, 3f * density, 3f * density, selShadowPaint)
+                canvas.drawRoundRect(selRect, 3f * density, 3f * density, selPaint)
+            }
+        }
+
+        private fun pickAt(x: Float, y: Float) {
+            if (width <= 0 || height <= 0) return
+            val c = ((x / width) * 11f).toInt().coerceIn(0, 10)
+            val r = ((y / height) * 10f).toInt().coerceIn(0, 9)
+            val picked = palette[r][c]
+            selectedRgb = picked
+            onPickRgb(picked)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    pickAt(event.x, event.y)
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    pickAt(event.x, event.y)
+                    return true
+                }
+            }
+            return super.onTouchEvent(event)
+        }
+    }
+
+    private inner class OpacityCheckerBar(
+        context: Context,
+        private val onAlphaChanged: (Int) -> Unit
+    ) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f * density
+            color = Color.argb(45, 255, 255, 255)
+        }
+        private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        private val thumbBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(90, 0, 0, 0)
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * density
+        }
+        private val clipPath = Path()
+        private val trackRect = RectF()
+        var baseRgb: Int = Color.WHITE
+            set(value) {
+                field = value and 0x00FFFFFF
+                invalidate()
+            }
+        var alphaVal: Int = 255
+            set(value) {
+                field = value.coerceIn(0, 255)
+                invalidate()
+            }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val w = MeasureSpec.getSize(widthMeasureSpec).coerceAtLeast((180 * density).toInt())
+            val h = (26 * density).toInt()
+            setMeasuredDimension(w, h)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val padX = 11f * density
+            val barH = 18f * density
+            val top = (height - barH) / 2f
+            val bottom = top + barH
+            val left = padX
+            val right = width - padX
+            if (right <= left) return
+
+            trackRect.set(left, top, right, bottom)
+            val r = barH / 2f
+            clipPath.reset()
+            clipPath.addRoundRect(trackRect, r, r, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clipPath)
+            drawCheckerboard(canvas, left, top, right, bottom, 5f * density)
+            val pure = (0xFF shl 24) or baseRgb
+            val clear = baseRgb
+            trackPaint.shader = LinearGradient(left, 0f, right, 0f, clear, pure, Shader.TileMode.CLAMP)
+            canvas.drawRect(trackRect, trackPaint)
+            canvas.restore()
+            canvas.drawRoundRect(trackRect, r, r, strokePaint)
+
+            val ratio = alphaVal / 255f
+            val cx = left + ratio * (right - left)
+            val cy = height / 2f
+            val thumbR = 10.5f * density
+            canvas.drawCircle(cx, cy, thumbR, thumbPaint)
+            canvas.drawCircle(cx, cy, thumbR, thumbBorderPaint)
+        }
+
+        private fun updateFromX(x: Float) {
+            val padX = 11f * density
+            val span = (width - 2f * padX).coerceAtLeast(1f)
+            val ratio = ((x - padX) / span).coerceIn(0f, 1f)
+            val next = (ratio * 255f).toInt().coerceIn(0, 255)
+            alphaVal = next
+            onAlphaChanged(next)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    updateFromX(event.x)
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    updateFromX(event.x)
+                    return true
+                }
+            }
+            return super.onTouchEvent(event)
+        }
+    }
+
+    private inner class SplitCapsulePreviewView(context: Context) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f * density
+            color = Color.argb(60, 255, 255, 255)
+        }
+        private val clipPath = Path()
+        private val rect = RectF()
+        var currentColor: Int = Color.WHITE
+            set(value) {
+                field = value
+                invalidate()
+            }
+        var newColor: Int = Color.WHITE
+            set(value) {
+                field = value
+                invalidate()
+            }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            setMeasuredDimension((108 * density).toInt(), (32 * density).toInt())
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            rect.set(1f, 1f, width - 1f, height - 1f)
+            val rad = rect.height() / 2f
+            clipPath.reset()
+            clipPath.addRoundRect(rect, rad, rad, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clipPath)
+            drawCheckerboard(canvas, rect.left, rect.top, rect.right, rect.bottom, 5f * density)
+            val midX = rect.centerX()
+            fillPaint.color = currentColor
+            canvas.drawRect(rect.left, rect.top, midX, rect.bottom, fillPaint)
+            fillPaint.color = newColor
+            canvas.drawRect(midX, rect.top, rect.right, rect.bottom, fillPaint)
+            canvas.restore()
+            canvas.drawRoundRect(rect, rad, rad, borderPaint)
+        }
+    }
+
+    private inner class CheckerCircleSwatchView(context: Context) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.5f * density
+            color = Color.argb(65, 255, 255, 255)
+        }
+        private val clipPath = Path()
+        var swatchColor: Int? = null
+            set(value) {
+                field = value
+                invalidate()
+            }
+        var isSelectedSwatch: Boolean = false
+            set(value) {
+                field = value
+                invalidate()
+            }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = (minOf(width, height) / 2f) - 2f * density
+            if (r <= 1f) return
+            val col = swatchColor
+            if (col == null) {
+                fillPaint.color = Color.parseColor("#2E2E32")
+                canvas.drawCircle(cx, cy, r, fillPaint)
+                strokePaint.color = Color.argb(45, 255, 255, 255)
+                strokePaint.strokeWidth = 1f * density
+                canvas.drawCircle(cx, cy, r, strokePaint)
+            } else {
+                clipPath.reset()
+                clipPath.addCircle(cx, cy, r, Path.Direction.CW)
+                canvas.save()
+                canvas.clipPath(clipPath)
+                drawCheckerboard(canvas, cx - r, cy - r, cx + r, cy + r, 4.5f * density)
+                fillPaint.color = col
+                canvas.drawCircle(cx, cy, r, fillPaint)
+                canvas.restore()
+                strokePaint.color = if (isSelectedSwatch) Color.WHITE else Color.argb(80, 255, 255, 255)
+                strokePaint.strokeWidth = if (isSelectedSwatch) 2.2f * density else 1f * density
+                canvas.drawCircle(cx, cy, r, strokePaint)
+            }
+        }
+    }
+
+    private fun loadRecentColors(prefs: android.content.SharedPreferences): MutableList<Int> {
+        val raw = prefs.getString("recent_text_colors_v1", null) ?: return mutableListOf()
+        val list = mutableListOf<Int>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val c = arr.optInt(i)
+                if (!list.contains(c)) list.add(c)
+            }
+        } catch (_: Throwable) {
+        }
+        return list.take(6).toMutableList()
+    }
+
+    private fun saveRecentColors(prefs: android.content.SharedPreferences, colors: List<Int>) {
+        val arr = JSONArray()
+        colors.take(6).forEach { arr.put(it) }
+        prefs.edit().putString("recent_text_colors_v1", arr.toString()).apply()
+    }
+
+    private fun showCustomTextColorDialog() {
+        hideSoftKeyboardNow()
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val activeTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        val (defTop, defBottom) = defaultColorsForTheme(activeTheme)
+
+        val initTopEnabled = prefs.getBoolean("custom_top_text_enabled", false)
+        val initTopColor = prefs.getInt("custom_top_text_color", defTop)
+        val initBotEnabled = prefs.getBoolean("custom_bottom_text_enabled", false)
+        val initBotColor = prefs.getInt("custom_bottom_text_color", defBottom)
+
+        var draftTopEnabled = initTopEnabled
+        var draftTopColor = initTopColor
+        var draftBotEnabled = initBotEnabled
+        var draftBotColor = initBotColor
+        var editingTop = true
+        val recentList = loadRecentColors(prefs)
+
+        val density = resources.displayMetrics.density
+        val palette = buildPaletteGridColors()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1E293B"))
+                setColor(Color.parseColor("#242426"))
+                cornerRadius = 24f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.argb(32, 255, 255, 255))
+            }
+        }
+
+        val topSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val hPad = (16 * density).toInt()
+            setPadding(hPad, (16 * density).toInt(), hPad, (8 * density).toInt())
+        }
+
+        // Top / Bottom segmented selector
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            val pad = (4 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1A1A1C"))
                 cornerRadius = 12f * density
             }
         }
-        val hexTv = TextView(this).apply {
+
+        fun makeTabBtn(label: String): Pair<LinearLayout, Pair<View, TextView>> {
+            val dot = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams((13 * density).toInt(), (13 * density).toInt()).apply {
+                    marginEnd = (7 * density).toInt()
+                }
+            }
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 12.5f
+                gravity = Gravity.CENTER
+            }
+            val btn = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, (36 * density).toInt(), 1f)
+                addView(dot)
+                addView(tv)
+            }
+            return btn to (dot to tv)
+        }
+
+        val (btnTabTop, topTabViews) = makeTabBtn("អក្សរខាងលើ")
+        val (btnTabBot, botTabViews) = makeTabBtn("អក្សរខាងក្រោម")
+        tabBar.addView(btnTabTop)
+        tabBar.addView(btnTabBot)
+        topSection.addView(tabBar)
+
+        // Current | [ Capsule ] | New
+        val compareRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            textSize = 12.5f
-            setTextColor(Color.parseColor("#475569"))
-            setPadding(0, (8 * density).toInt(), 0, (4 * density).toInt())
+            setPadding(0, (14 * density).toInt(), 0, (10 * density).toInt())
+        }
+        compareRow.addView(TextView(this).apply {
+            text = "Current"
+            textSize = 13f
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setTextColor(Color.parseColor("#D4D4D8"))
+            layoutParams = LinearLayout.LayoutParams((56 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = (12 * density).toInt()
+            }
+        })
+        val capsuleView = SplitCapsulePreviewView(this)
+        compareRow.addView(capsuleView)
+        compareRow.addView(TextView(this).apply {
+            text = "New"
+            textSize = 13f
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setTextColor(Color.parseColor("#D4D4D8"))
+            layoutParams = LinearLayout.LayoutParams((56 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = (12 * density).toInt()
+            }
+        })
+        topSection.addView(compareRow)
+
+        // Compact live keycap preview (Top/Bottom on active theme key fill)
+        val previewStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, (10 * density).toInt())
+        }
+        val keyPreviewCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding((14 * density).toInt(), (5 * density).toInt(), (14 * density).toInt(), (5 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(previewKeyBgForTheme(activeTheme))
+                cornerRadius = 10f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.argb(45, 255, 255, 255))
+            }
+        }
+        val tvPreviewTopKh = TextView(this).apply {
+            text = "ក"
+            textSize = 14.5f
+            gravity = Gravity.CENTER
+        }
+        val tvPreviewBotKh = TextView(this).apply {
+            text = "ខ"
+            textSize = 10.5f
+            gravity = Gravity.CENTER
+        }
+        val khCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(0, 0, (12 * density).toInt(), 0)
+            addView(tvPreviewTopKh)
+            addView(tvPreviewBotKh)
+        }
+        val tvPreviewTopEn = TextView(this).apply {
+            text = "A"
+            textSize = 14.5f
+            gravity = Gravity.CENTER
+        }
+        val tvPreviewBotEn = TextView(this).apply {
+            text = "a"
+            textSize = 10.5f
+            gravity = Gravity.CENTER
+        }
+        val enCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding((12 * density).toInt(), 0, 0, 0)
+            addView(tvPreviewTopEn)
+            addView(tvPreviewBotEn)
+        }
+        keyPreviewCard.addView(khCol)
+        keyPreviewCard.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams((1 * density).toInt().coerceAtLeast(1), (22 * density).toInt())
+            setBackgroundColor(Color.argb(60, 148, 163, 184))
+        })
+        keyPreviewCard.addView(enCol)
+        val tvAlphaPercent = TextView(this).apply {
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#A1A1AA"))
+            setPadding((10 * density).toInt(), 0, 0, 0)
+        }
+        previewStrip.addView(keyPreviewCard)
+        previewStrip.addView(tvAlphaPercent)
+        topSection.addView(previewStrip)
+
+        // Late-bound UI refs
+        lateinit var gridView: ColorGridView
+        lateinit var opacityBar: OpacityCheckerBar
+        val recentViews = mutableListOf<CheckerCircleSwatchView>()
+
+        fun activeEffectiveDraftColor(): Int =
+            if (editingTop) {
+                if (draftTopEnabled) draftTopColor else defTop
+            } else {
+                if (draftBotEnabled) draftBotColor else defBottom
+            }
+
+        fun activeEffectiveInitColor(): Int =
+            if (editingTop) {
+                if (initTopEnabled) initTopColor else defTop
+            } else {
+                if (initBotEnabled) initBotColor else defBottom
+            }
+
+        fun setActiveDraftColor(col: Int) {
+            if (editingTop) {
+                draftTopEnabled = true
+                draftTopColor = col
+            } else {
+                draftBotEnabled = true
+                draftBotColor = col
+            }
         }
 
-        fun updatePreview() {
-            val col = Color.rgb(r, g, b)
-            previewBox.setTextColor(col)
-            hexTv.text = String.format("#%06X", 0xFFFFFF and col)
+        fun syncUi() {
+            val topPreview = if (draftTopEnabled) draftTopColor else defTop
+            val botPreview = if (draftBotEnabled) draftBotColor else defBottom
+            val curActive = activeEffectiveDraftColor()
+            val curInit = activeEffectiveInitColor()
+
+            btnTabTop.background = if (editingTop) GradientDrawable().apply {
+                setColor(Color.parseColor("#36363A"))
+                cornerRadius = 9f * density
+            } else null
+            btnTabBot.background = if (!editingTop) GradientDrawable().apply {
+                setColor(Color.parseColor("#36363A"))
+                cornerRadius = 9f * density
+            } else null
+
+            topTabViews.second.setTextColor(if (editingTop) Color.WHITE else Color.parseColor("#A1A1AA"))
+            botTabViews.second.setTextColor(if (!editingTop) Color.WHITE else Color.parseColor("#A1A1AA"))
+
+            topTabViews.first.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(topPreview)
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.argb(95, 255, 255, 255))
+            }
+            botTabViews.first.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(botPreview)
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.argb(95, 255, 255, 255))
+            }
+
+            capsuleView.currentColor = curInit
+            capsuleView.newColor = curActive
+
+            tvPreviewTopKh.setTextColor(topPreview)
+            tvPreviewTopEn.setTextColor(topPreview)
+            tvPreviewBotKh.setTextColor(botPreview)
+            tvPreviewBotEn.setTextColor(botPreview)
+            tvAlphaPercent.text = "${((Color.alpha(curActive) / 255f) * 100f).toInt()}%"
+
+            gridView.selectedRgb = curActive and 0x00FFFFFF
+            opacityBar.baseRgb = curActive and 0x00FFFFFF
+            opacityBar.alphaVal = Color.alpha(curActive)
+
+            recentViews.forEachIndexed { idx, sw ->
+                val rc = recentList.getOrNull(idx)
+                sw.swatchColor = rc
+                sw.isSelectedSwatch = rc != null && rc == curActive
+            }
         }
-        updatePreview()
 
-        container.addView(previewBox)
-        container.addView(hexTv)
+        gridView = ColorGridView(this, palette) { rgbPicked ->
+            val a = Color.alpha(activeEffectiveDraftColor())
+            val nextCol = (a shl 24) or (rgbPicked and 0x00FFFFFF)
+            setActiveDraftColor(nextCol)
+            syncUi()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        topSection.addView(gridView)
 
-        fun addChannelSlider(label: String, initialVal: Int, onChange: (Int) -> Unit) {
-            val lbl = TextView(this).apply {
-                text = "$label: $initialVal"
-                textSize = 12f
-                setTextColor(Color.parseColor("#0F172A"))
-                setPadding(0, (6 * density).toInt(), 0, 0)
+        opacityBar = OpacityCheckerBar(this) { newAlpha ->
+            val curRgb = activeEffectiveDraftColor() and 0x00FFFFFF
+            setActiveDraftColor((newAlpha shl 24) or curRgb)
+            syncUi()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (14 * density).toInt()
+                bottomMargin = (8 * density).toInt()
             }
-            val bar = SeekBar(this).apply {
-                max = 255
-                progress = initialVal
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
-                        if (!fromUser) return
-                        lbl.text = "$label: $p"
-                        onChange(p)
-                        updatePreview()
-                    }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-                })
+        }
+        topSection.addView(opacityBar)
+
+        // Recently used colors header + dotted line
+        val recentHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, (8 * density).toInt(), 0, (10 * density).toInt())
+        }
+        recentHeader.addView(TextView(this).apply {
+            text = "Recently used colors"
+            textSize = 12f
+            setTextColor(Color.parseColor("#9E9EA4"))
+            setPadding(0, 0, (10 * density).toInt(), 0)
+        })
+        recentHeader.addView(object : View(this) {
+            private val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#52525B")
+                strokeWidth = 1.2f * density
+                style = Paint.Style.STROKE
+                pathEffect = DashPathEffect(floatArrayOf(2.5f * density, 4f * density), 0f)
             }
-            container.addView(lbl)
-            container.addView(bar)
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                canvas.drawLine(0f, height / 2f, width.toFloat(), height / 2f, dashPaint)
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, (6 * density).toInt(), 1f)
+        })
+        topSection.addView(recentHeader)
+
+        val recentRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, (10 * density).toInt())
+        }
+        val swatchSize = (38 * density).toInt()
+        for (i in 0 until 6) {
+            val slot = LinearLayout(this).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, swatchSize + (4 * density).toInt(), 1f)
+            }
+            val sw = CheckerCircleSwatchView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(swatchSize, swatchSize)
+                setOnClickListener {
+                    val col = swatchColor ?: return@setOnClickListener
+                    setActiveDraftColor(col)
+                    syncUi()
+                }
+            }
+            recentViews.add(sw)
+            slot.addView(sw)
+            recentRow.addView(slot)
+        }
+        topSection.addView(recentRow)
+        root.addView(topSection)
+
+        // Bottom Divider + [ លំនាំដើម | បោះបង់ | រួចរាល់ ]
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (1 * density).toInt().coerceAtLeast(1)
+            )
+            setBackgroundColor(Color.parseColor("#3A3A3E"))
+        })
+
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (50 * density).toInt()
+            )
         }
 
-        addChannelSlider("ក្រហម (Red)", r) { r = it }
-        addChannelSlider("បៃតង (Green)", g) { g = it }
-        addChannelSlider("ខៀវ (Blue)", b) { b = it }
+        val dialog = AlertDialog.Builder(this)
+            .setView(root)
+            .create()
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
-        AlertDialog.Builder(this)
-            .setTitle("ជ្រើសពណ៌តួអក្សរលើក្តារចុច")
-            .setView(container)
-            .setPositiveButton("ប្រើពណ៌នេះ") { _, _ ->
-                val chosen = Color.rgb(r, g, b)
-                prefs.edit()
-                    .putString("keyboard_theme", KeyboardTheme.CUSTOM.id)
-                    .putInt("custom_key_text_color", chosen)
-                    .putLong("custom_bg_updated_at", System.currentTimeMillis())
-                    .apply()
-                refreshThemeSelectionUi()
-                etTestBox.requestFocus()
+        fun makeBottomBtn(label: String, textColorHex: String, bold: Boolean, onClick: () -> Unit): TextView =
+            TextView(this).apply {
+                text = label
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor(textColorHex))
+                if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                setOnClickListener { onClick() }
             }
-            .setNegativeButton("បោះបង់", null)
-            .show()
+
+        val btnDefault = makeBottomBtn("លំនាំដើម", "#D4D4D8", false) {
+            if (editingTop) {
+                draftTopEnabled = false
+                draftTopColor = defTop
+            } else {
+                draftBotEnabled = false
+                draftBotColor = defBottom
+            }
+            syncUi()
+        }
+        val btnCancel = makeBottomBtn("បោះបង់", "#60A5FA", false) {
+            dialog.dismiss()
+        }
+        val btnDone = makeBottomBtn("រួចរាល់", "#60A5FA", true) {
+            val updatedRecent = recentList.toMutableList()
+            fun pushRec(col: Int) {
+                updatedRecent.remove(col)
+                updatedRecent.add(0, col)
+            }
+            if (draftBotEnabled && (!initBotEnabled || draftBotColor != initBotColor)) {
+                pushRec(draftBotColor)
+            }
+            if (draftTopEnabled && (!initTopEnabled || draftTopColor != initTopColor)) {
+                pushRec(draftTopColor)
+            }
+            if (draftTopEnabled && editingTop) pushRec(draftTopColor)
+            if (draftBotEnabled && !editingTop) pushRec(draftBotColor)
+
+            prefs.edit()
+                .putBoolean("custom_top_text_enabled", draftTopEnabled)
+                .putInt("custom_top_text_color", draftTopColor)
+                .putBoolean("custom_bottom_text_enabled", draftBotEnabled)
+                .putInt("custom_bottom_text_color", draftBotColor)
+                .apply()
+            saveRecentColors(prefs, updatedRecent)
+            refreshThemeSelectionUi()
+            dialog.dismiss()
+        }
+
+        bottomBar.addView(btnDefault)
+        bottomBar.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams((1 * density).toInt().coerceAtLeast(1), (20 * density).toInt())
+            setBackgroundColor(Color.parseColor("#3A3A3E"))
+        })
+        bottomBar.addView(btnCancel)
+        bottomBar.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams((1 * density).toInt().coerceAtLeast(1), (20 * density).toInt())
+            setBackgroundColor(Color.parseColor("#3A3A3E"))
+        })
+        bottomBar.addView(btnDone)
+        root.addView(bottomBar)
+
+        btnTabTop.setOnClickListener {
+            editingTop = true
+            syncUi()
+        }
+        btnTabBot.setOnClickListener {
+            editingTop = false
+            syncUi()
+        }
+
+        syncUi()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        dialog.setOnDismissListener { hideSoftKeyboardNow() }
+        dialog.show()
     }
 
     private fun refreshThemeSelectionUi() {
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         val activeTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
         val opacity = prefs.getFloat("custom_bg_key_alpha", 0.28f).coerceIn(0.08f, 0.68f)
-        val textColor = prefs.getInt("custom_key_text_color", Color.WHITE)
+        val (defTop, defBottom) = defaultColorsForTheme(activeTheme)
+        val topDotCol = if (prefs.getBoolean("custom_top_text_enabled", false)) {
+            prefs.getInt("custom_top_text_color", defTop)
+        } else {
+            defTop
+        }
+        val botDotCol = if (prefs.getBoolean("custom_bottom_text_enabled", false)) {
+            prefs.getInt("custom_bottom_text_color", defBottom)
+        } else {
+            defBottom
+        }
         val density = resources.displayMetrics.density
 
         tvActiveThemeBadge.text = activeTheme.labelKm
@@ -875,64 +1634,16 @@ class MainActivity : AppCompatActivity() {
         tvCustomOpacityValue.text = "${(opacity * 100).toInt()}%"
         seekCustomKeyOpacity.progress = ((opacity - 0.08f) * 100f).toInt().coerceIn(0, 60)
 
-        viewCustomTextColorDot.background = GradientDrawable().apply {
+        viewTopTextColorDot.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(textColor)
+            setColor(topDotCol)
             setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#94A3B8"))
         }
-        tvCustomTextColorHex.text = String.format("#%06X", 0xFFFFFF and textColor)
-
-        layoutTextColorSwatches.removeAllViews()
-        val presets = intArrayOf(
-            Color.WHITE,
-            Color.parseColor("#0F172A"),
-            Color.parseColor("#FEF08A"),
-            Color.parseColor("#93C5FD"),
-            Color.parseColor("#86EFAC"),
-            Color.parseColor("#F9A8D4"),
-            Color.parseColor("#FDBA74"),
-            Color.parseColor("#C4B5FD")
-        )
-        val dotPx = (24 * density).toInt()
-        presets.forEach { preset ->
-            val selected = preset == textColor
-            layoutTextColorSwatches.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dotPx, dotPx).apply {
-                    marginEnd = (6 * density).toInt()
-                }
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(preset)
-                    setStroke(
-                        if (selected) (2.5f * density).toInt().coerceAtLeast(2) else (1 * density).toInt().coerceAtLeast(1),
-                        if (selected) Color.parseColor("#1A73E8") else Color.parseColor("#CBD5E1")
-                    )
-                }
-                setOnClickListener {
-                    prefs.edit()
-                        .putString("keyboard_theme", KeyboardTheme.CUSTOM.id)
-                        .putInt("custom_key_text_color", preset)
-                        .putLong("custom_bg_updated_at", System.currentTimeMillis())
-                        .apply()
-                    refreshThemeSelectionUi()
-                }
-            })
+        viewBottomTextColorDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(botDotCol)
+            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#94A3B8"))
         }
-        layoutTextColorSwatches.addView(TextView(this).apply {
-            text = "🎨 ផ្សេងទៀត"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#1E293B"))
-            setPadding((9 * density).toInt(), (4 * density).toInt(), (9 * density).toInt(), (4 * density).toInt())
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F1F5F9"))
-                cornerRadius = 999f
-                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#CBD5E1"))
-            }
-            setOnClickListener {
-                showCustomTextColorDialog()
-            }
-        })
 
         if (hasGif) {
             try {
@@ -969,13 +1680,13 @@ class MainActivity : AppCompatActivity() {
             • សង្កត់ Space ឱ្យជាប់ រួចអូសឆ្វេង/ស្ដាំ = ផ្លាស់ទី Cursor
             • ចុចលឿនលើ Space ២ដង = រក្សាទុកពាក្យដែលបានវាយ
             • អូសលើផ្ទៃ Keyboard ទៅឆ្វេង = លុបអក្សរ ១ តួ
-            • សង្កត់ ··· ឬបើកកម្មវិធី = ប្តូរ Theme, ដាក់រូបភាព/GIF, កាត់/ពង្រីក និងពណ៌អក្សរ
+            • សង្កត់ ··· ឬបើកកម្មវិធី = ប្តូរ Theme, ដាក់រូបភាព/GIF, កាត់/ពង្រីក និងពណ៌អក្សរលើ/ក្រោម
             • កែអក្សរអង់គ្លេសស្វ័យប្រវត្តិ (Auto-Spell EN) ដោយវចនានុក្រមពេញ 125,000+ ពាក្យ
             • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = Settings + Clipboard + Sound + Vibration + Size
         """.trimIndent()
 
         AlertDialog.Builder(this)
-            .setTitle("របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.4.1")
+            .setTitle("របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.4.2")
             .setMessage(guide)
             .setPositiveButton("យល់ព្រម", null)
             .show()

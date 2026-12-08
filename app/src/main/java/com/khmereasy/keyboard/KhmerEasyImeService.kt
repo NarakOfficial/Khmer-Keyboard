@@ -298,6 +298,10 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     override fun onWindowShown() {
         super.onWindowShown()
         cancelIdleSleep()
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val savedTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        keyboardView?.setTheme(savedTheme)
+        keyboardView?.reloadCustomBackgroundIfNeeded()
         keyboardView?.resumeCustomBgAnimation()
     }
 
