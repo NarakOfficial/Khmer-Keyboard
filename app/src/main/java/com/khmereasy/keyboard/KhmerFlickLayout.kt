@@ -675,19 +675,34 @@ object KhmerFlickLayout {
     private var fullDictLoading: Boolean = false
 
     @Volatile
-    private var fullEnglishWords: List<String> = emptyList()
-
-    @Volatile
-    private var fullEnglishWordsLower: List<String> = emptyList()
-
-    @Volatile
-    private var fullEnglishSet: Set<String> = emptySet()
-
-    @Volatile
-    private var fullEnglishBuckets: Map<Int, List<String>> = emptyMap()
+    private var fullDictWords: Array<String> = emptyArray()
 
     fun getFullEnglishWordCount(): Int =
-        if (fullDictReady) fullEnglishWords.size else englishDictionary.size
+        if (fullDictReady) fullDictWords.size else englishDictionary.size
+
+    fun releaseFullEnglishDictionary() {
+        if (!fullDictReady || fullDictLoading) return
+        fullDictReady = false
+        fullDictWords = emptyArray()
+    }
+
+    private fun compareIgnoreCase(a: String, b: String): Int {
+        val minLen = minOf(a.length, b.length)
+        for (i in 0 until minLen) {
+            val ca = a[i].lowercaseChar()
+            val cb = b[i].lowercaseChar()
+            if (ca != cb) return ca.code - cb.code
+        }
+        return a.length - b.length
+    }
+
+    private fun startsWithIgnoreCase(word: String, lowerPrefix: String): Boolean {
+        if (word.length < lowerPrefix.length) return false
+        for (i in lowerPrefix.indices) {
+            if (word[i].lowercaseChar() != lowerPrefix[i]) return false
+        }
+        return true
+    }
 
     fun ensureFullEnglishDictionaryLoaded(context: Context) {
         if (fullDictReady || fullDictLoading) return
@@ -695,7 +710,7 @@ object KhmerFlickLayout {
         val appCtx = context.applicationContext
         Thread {
             try {
-                val rawList = ArrayList<String>(130000)
+                val rawList = ArrayList<String>(128000)
                 appCtx.assets.open("en_us_dict.gz").use { rawIn ->
                     GZIPInputStream(rawIn).use { gzIn ->
                         BufferedReader(InputStreamReader(gzIn, Charsets.UTF_8)).use { reader ->
@@ -710,33 +725,10 @@ object KhmerFlickLayout {
                         }
                     }
                 }
-                val sortedPairs = rawList
-                    .map { it to it.lowercase() }
-                    .sortedBy { it.second }
-                val words = ArrayList<String>(sortedPairs.size)
-                val lowers = ArrayList<String>(sortedPairs.size)
-                val wordSet = HashSet<String>(sortedPairs.size * 4 / 3 + 16)
-                val buckets = HashMap<Int, ArrayList<String>>(6144)
-
-                for ((orig, low) in sortedPairs) {
-                    words.add(orig)
-                    lowers.add(low)
-                    wordSet.add(low)
-                    if (low.length in 2..24) {
-                        val key = (low.length shl 8) or (low[0].code and 0xFF)
-                        var b = buckets[key]
-                        if (b == null) {
-                            b = ArrayList(8)
-                            buckets[key] = b
-                        }
-                        b.add(orig)
-                    }
-                }
-
-                fullEnglishWords = words
-                fullEnglishWordsLower = lowers
-                fullEnglishSet = wordSet
-                fullEnglishBuckets = buckets
+                val arr = rawList.toTypedArray()
+                rawList.clear()
+                arr.sortWith { a, b -> compareIgnoreCase(a, b) }
+                fullDictWords = arr
                 fullDictReady = true
             } catch (_: Throwable) {
             } finally {
@@ -748,12 +740,12 @@ object KhmerFlickLayout {
         }.start()
     }
 
-    private fun binarySearchPrefix(sortedLower: List<String>, prefix: String): Int {
+    private fun binarySearchPrefix(words: Array<String>, lowerPrefix: String): Int {
         var lo = 0
-        var hi = sortedLower.size
+        var hi = words.size
         while (lo < hi) {
             val mid = (lo + hi) ushr 1
-            if (sortedLower[mid] < prefix) {
+            if (compareIgnoreCase(words[mid], lowerPrefix) < 0) {
                 lo = mid + 1
             } else {
                 hi = mid
@@ -762,22 +754,44 @@ object KhmerFlickLayout {
         return lo
     }
 
+    private fun containsExactIgnoreCase(words: Array<String>, lowerWord: String): Boolean {
+        var lo = 0
+        var hi = words.size - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val cmp = compareIgnoreCase(words[mid], lowerWord)
+            when {
+                cmp < 0 -> lo = mid + 1
+                cmp > 0 -> hi = mid - 1
+                else -> return true
+            }
+        }
+        return false
+    }
+
     private fun collectFullDictFuzzyCandidates(lower: String, maxDist: Int): List<String> {
         if (!fullDictReady || lower.length < 2) return emptyList()
-        val buckets = fullEnglishBuckets
+        val words = fullDictWords
+        if (words.isEmpty()) return emptyList()
         val results = ArrayList<String>(128)
         val chars = ArrayList<Char>(2)
         chars.add(lower[0])
         if (lower[1] != lower[0]) chars.add(lower[1])
         val minLen = (lower.length - maxDist).coerceAtLeast(2)
         val maxLen = (lower.length + maxDist).coerceAtMost(24)
-        for (len in minLen..maxLen) {
-            for (ch in chars) {
-                val list = buckets[(len shl 8) or (ch.code and 0xFF)] ?: continue
-                for (w in list) {
+        for (ch in chars) {
+            val prefixStr = ch.toString()
+            var idx = binarySearchPrefix(words, prefixStr)
+            var scanned = 0
+            while (idx < words.size && scanned < 4500) {
+                val w = words[idx]
+                if (w.isEmpty() || w[0].lowercaseChar() != ch) break
+                scanned++
+                if (w.length in minLen..maxLen) {
                     results.add(w)
                     if (results.size >= 900) return results
                 }
+                idx++
             }
         }
         return results
@@ -830,7 +844,7 @@ object KhmerFlickLayout {
         if (word.length < 2) return null
         val lower = word.lowercase()
         if (customWords.any { it.equals(word, ignoreCase = true) }) return null
-        if (englishWordSet.contains(lower) || fullEnglishSet.contains(lower)) return null
+        if (englishWordSet.contains(lower) || (fullDictReady && containsExactIgnoreCase(fullDictWords, lower))) return null
 
         englishCommonTypos[lower]?.let { typoFix ->
             return if (typoFix == "I'm" || typoFix == "Khmer") typoFix else matchCase(word, typoFix)
@@ -901,18 +915,17 @@ object KhmerFlickLayout {
             out.addAll(curatedPrefix)
 
             if (out.size < 4 && fullDictReady) {
-                val words = fullEnglishWords
-                val lowers = fullEnglishWordsLower
-                val startIdx = binarySearchPrefix(lowers, lower)
+                val words = fullDictWords
+                val startIdx = binarySearchPrefix(words, lower)
                 val fullMatches = ArrayList<String>(16)
                 var scanned = 0
                 var i = startIdx
-                while (i < lowers.size && scanned < 350) {
-                    val lowWord = lowers[i]
-                    if (!lowWord.startsWith(lower)) break
+                while (i < words.size && scanned < 350) {
+                    val word = words[i]
+                    if (!startsWithIgnoreCase(word, lower)) break
                     scanned++
-                    if (lowWord != lower && !lowWord.contains(' ') && lowWord.length <= 18) {
-                        fullMatches.add(words[i])
+                    if (!word.equals(lower, ignoreCase = true) && !word.contains(' ') && word.length <= 18) {
+                        fullMatches.add(word)
                     }
                     i++
                 }

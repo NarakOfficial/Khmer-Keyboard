@@ -1,10 +1,13 @@
 package com.khmereasy.keyboard
 
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -19,13 +22,50 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     private val customWords = linkedSetOf<String>()
     private val wordFreq = mutableMapOf<String, Int>()
     private var clipboardManager: ClipboardManager? = null
+    private var clipListenerRegistered = false
+    private val idleHandler = Handler(Looper.getMainLooper())
+    private val lightSleepRunnable = Runnable {
+        keyboardView?.enterIdleSleep()
+    }
+    private val deepSleepRunnable = Runnable {
+        KhmerFlickLayout.releaseFullEnglishDictionary()
+    }
     private val clipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
         syncSystemClipboard()
     }
 
+    private fun cancelIdleSleep() {
+        idleHandler.removeCallbacks(lightSleepRunnable)
+        idleHandler.removeCallbacks(deepSleepRunnable)
+    }
+
+    private fun scheduleIdleSleep() {
+        idleHandler.removeCallbacks(lightSleepRunnable)
+        idleHandler.removeCallbacks(deepSleepRunnable)
+        idleHandler.postDelayed(lightSleepRunnable, 8_000L)
+        idleHandler.postDelayed(deepSleepRunnable, 45_000L)
+    }
+
+    private fun setClipboardListening(active: Boolean) {
+        val cm = clipboardManager ?: return
+        if (active && !clipListenerRegistered) {
+            try {
+                cm.addPrimaryClipChangedListener(clipChangedListener)
+                clipListenerRegistered = true
+            } catch (_: Throwable) {
+            }
+        } else if (!active && clipListenerRegistered) {
+            try {
+                cm.removePrimaryClipChangedListener(clipChangedListener)
+            } catch (_: Throwable) {
+            } finally {
+                clipListenerRegistered = false
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
-        KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         customWords.addAll(prefs.getStringSet("custom_words", emptySet()).orEmpty())
         prefs.getStringSet("word_freq_v1", emptySet()).orEmpty().forEach { entry ->
@@ -38,21 +78,25 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
                 }
             }
         }
-        clipboardManager = (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.also {
-            try {
-                it.addPrimaryClipChangedListener(clipChangedListener)
-            } catch (_: Throwable) {
-            }
-        }
-        syncSystemClipboard()
+        clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     }
 
     override fun onDestroy() {
-        try {
-            clipboardManager?.removePrimaryClipChangedListener(clipChangedListener)
-        } catch (_: Throwable) {
-        }
+        cancelIdleSleep()
+        setClipboardListening(false)
+        keyboardView?.enterIdleSleep()
+        keyboardView = null
         super.onDestroy()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            keyboardView?.enterIdleSleep()
+        }
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            KhmerFlickLayout.releaseFullEnglishDictionary()
+        }
     }
 
     private fun syncSystemClipboard() {
@@ -216,16 +260,24 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        cancelIdleSleep()
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         val savedTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        val soundOn = prefs.getBoolean("enable_sound", true)
         keyboardView?.setTheme(savedTheme)
         keyboardView?.reloadCustomBackgroundIfNeeded()
+        if (savedTheme == KeyboardTheme.CUSTOM) {
+            keyboardView?.resumeCustomBgAnimation()
+        }
         keyboardView?.setKeyCornerRadiusDp(prefs.getFloat("key_corner_dp", 11f))
         keyboardView?.setKeyTextScale(prefs.getFloat("key_text_scale", 1.0f))
         keyboardView?.setZeroSpaceEnabled(prefs.getBoolean("enable_zero_space", false))
-        keyboardView?.setSoundEnabled(prefs.getBoolean("enable_sound", true))
+        keyboardView?.setSoundEnabled(soundOn)
         keyboardView?.setSoundProfile(KeyboardSoundProfile.fromId(prefs.getString("keyboard_sound_profile", null)))
         keyboardView?.setSoundVolume(prefs.getFloat("sound_volume", 0.75f))
+        if (soundOn) {
+            keyboardView?.prepareAudioIfNeeded()
+        }
         keyboardView?.setVibrationEnabled(prefs.getBoolean("enable_vibration", true))
         keyboardView?.setVibrationStrength(prefs.getFloat("vibration_strength", 0.55f))
         keyboardView?.setEnglishAutoSpellEnabled(prefs.getBoolean("enable_en_auto_spell", true))
@@ -233,20 +285,36 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         if (!restarting) {
             keyboardView?.resetToMainLayer()
         }
+        if (keyboardView?.isEnglishActive() == true) {
+            KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
+        }
         keyboardView?.let { ViewCompat.requestApplyInsets(it) }
         updateNavigationBarAppearance(savedTheme)
+        setClipboardListening(true)
         syncSystemClipboard()
         keyboardView?.updateSuggestions(emptyList())
     }
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        cancelIdleSleep()
+        keyboardView?.resumeCustomBgAnimation()
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        keyboardView?.pauseCustomBgAnimation()
         keyboardView?.resetToMainLayer()
+        setClipboardListening(false)
+        scheduleIdleSleep()
     }
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        keyboardView?.pauseCustomBgAnimation()
         keyboardView?.resetToMainLayer()
+        setClipboardListening(false)
+        scheduleIdleSleep()
     }
 
     private fun recordWordUsage(rawWord: String, weight: Int = 1) {
@@ -273,6 +341,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val match = Regex("([A-Za-z']+)$").find(before) ?: return
         val word = match.groupValues[1]
         if (word.length < 2) return
+        KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
         val corrected = KhmerFlickLayout.autoCorrectEnglishWord(word, customWords, wordFreq)
         if (corrected != null && corrected != word) {
             ic.deleteSurroundingText(word.length, 0)
@@ -384,6 +453,9 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
             return
         }
         val isLatin = fragment.any { it in 'a'..'z' || it in 'A'..'Z' }
+        if (isLatin) {
+            KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
+        }
         val mode = if (isLatin) KeyboardMode.ENGLISH else KeyboardMode.KHMER
         keyboardView?.updateSuggestions(KhmerFlickLayout.suggestWords(fragment, mode, customWords, wordFreq))
     }

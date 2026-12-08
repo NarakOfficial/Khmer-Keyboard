@@ -64,7 +64,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
 
@@ -246,6 +245,11 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshThemeSelectionUi()
+    }
+
+    override fun onStop() {
+        (ivCustomBgPreview.drawable as? AnimatedImageDrawable)?.stop()
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -971,7 +975,7 @@ class MainActivity : AppCompatActivity() {
         """.trimIndent()
 
         AlertDialog.Builder(this)
-            .setTitle("របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.4.0")
+            .setTitle("របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.4.1")
             .setMessage(guide)
             .setPositiveButton("យល់ព្រម", null)
             .show()

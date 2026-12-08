@@ -117,8 +117,12 @@ class FlickKeyboardView @JvmOverloads constructor(
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
     private var soundPool: SoundPool? = null
-    private val loadedSoundIds = mutableSetOf<Int>()
-    private val profileSampleIds = mutableMapOf<String, Int>()
+    @Volatile
+    private var soundPoolPreparing = false
+    private val loadedSoundIds = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+    private val profileSampleIds = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val loadedProfiles = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private var sysSoundsLoaded = false
     private var sndStdSysId = 0
     private var sndSpaceSysId = 0
     private var sndDelSysId = 0
@@ -397,16 +401,66 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
     }
 
+    fun isEnglishActive(): Boolean = isEnglishEffective()
+
+    fun pauseCustomBgAnimation() {
+        customBgAnimatedDrawable?.let {
+            if (it.isRunning) it.stop()
+        }
+    }
+
+    fun resumeCustomBgAnimation() {
+        if (currentTheme != KeyboardTheme.CUSTOM || visibility != View.VISIBLE) return
+        if (customBgLoadedAt == -1L && hasCustomBackgroundFile()) {
+            reloadCustomBackgroundIfNeeded()
+            return
+        }
+        customBgAnimatedDrawable?.let {
+            it.callback = this
+            it.setVisible(true, true)
+            if (!it.isRunning) it.start()
+        }
+    }
+
+    fun enterIdleSleep() {
+        repeatHandler.removeCallbacksAndMessages(null)
+        pressAnimator?.cancel()
+        releaseAnimator?.cancel()
+        numberRowAnimator?.cancel()
+        emojiScroller.abortAnimation()
+        clearAllPointers()
+        forceDismissPreview()
+        themePopup?.dismiss()
+        settingsPopup?.dismiss()
+        previewBgCache.clear()
+        supportedEmojiCache.clear()
+        releaseAudioResources()
+        if (customBgBitmap != null || customBgAnimatedDrawable != null) {
+            customBgBitmap = null
+            customBgAnimatedDrawable?.stop()
+            customBgAnimatedDrawable?.callback = null
+            customBgAnimatedDrawable = null
+            customBgLoadedAt = -1L
+        }
+    }
+
     override fun verifyDrawable(who: Drawable): Boolean {
         return super.verifyDrawable(who) || who == customBgAnimatedDrawable
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        customBgAnimatedDrawable?.let {
-            it.callback = this
-            it.setVisible(true, true)
-            if (!it.isRunning) it.start()
+        if (currentTheme == KeyboardTheme.CUSTOM && visibility == View.VISIBLE) {
+            resumeCustomBgAnimation()
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE) {
+            pauseCustomBgAnimation()
+        } else if (currentTheme == KeyboardTheme.CUSTOM) {
+            resumeCustomBgAnimation()
         }
     }
 
@@ -500,7 +554,18 @@ class FlickKeyboardView @JvmOverloads constructor(
                     customBgAnimatedDrawable?.stop()
                     customBgAnimatedDrawable?.callback = null
                     customBgAnimatedDrawable = null
-                    val decoded = BitmapFactory.decodeFile(jpgFile.absolutePath)
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(jpgFile.absolutePath, boundsOpts)
+                    var sample = 1
+                    val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+                    while (maxDim / sample > 1024) {
+                        sample *= 2
+                    }
+                    val decodeOpts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    val decoded = BitmapFactory.decodeFile(jpgFile.absolutePath, decodeOpts)
                     if (decoded != null) {
                         customBgBitmap = decoded
                         customBgLoadedAt = updatedAt
@@ -728,12 +793,23 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     fun setSoundEnabled(enabled: Boolean) {
         soundEnabled = enabled
-        if (enabled) ensureSoundPool()
+        if (enabled) {
+            prepareAudioIfNeeded()
+        } else {
+            releaseAudioResources()
+        }
     }
 
     fun setSoundProfile(profile: KeyboardSoundProfile) {
         soundProfile = profile
-        if (soundEnabled) ensureSoundPool()
+        if (soundEnabled) {
+            prepareAudioIfNeeded()
+        }
+    }
+
+    fun prepareAudioIfNeeded() {
+        if (!soundEnabled) return
+        ensureSoundPoolAsync(soundProfile)
     }
 
     fun setSoundVolume(volume: Float) {
@@ -987,8 +1063,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         return 0
     }
 
-    private fun ensureSoundPool() {
-        if (soundPool != null) return
+    @Synchronized
+    private fun createOrGetSoundPool(): SoundPool {
+        soundPool?.let { return it }
         listOf("std", "space", "del", "enter").forEach { n ->
             try {
                 File(context.cacheDir, "samsung_key_$n.wav").delete()
@@ -1008,65 +1085,114 @@ class FlickKeyboardView @JvmOverloads constructor(
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         val pool = SoundPool.Builder()
-            .setMaxStreams(6)
+            .setMaxStreams(4)
             .setAudioAttributes(attrs)
             .build()
         pool.setOnLoadCompleteListener { _, sampleId, status ->
             if (status == 0) loadedSoundIds.add(sampleId)
         }
-        sndStdSysId = tryLoadSound(
-            pool,
-            listOf(
-                "/system/media/audio/ui/KeypressStandard.ogg",
-                "/product/media/audio/ui/KeypressStandard.ogg",
-                "/system_ext/media/audio/ui/KeypressStandard.ogg",
-                "/system/product/media/audio/ui/KeypressStandard.ogg"
-            )
-        )
-        sndSpaceSysId = tryLoadSound(
-            pool,
-            listOf(
-                "/system/media/audio/ui/KeypressSpacebar.ogg",
-                "/product/media/audio/ui/KeypressSpacebar.ogg",
-                "/system_ext/media/audio/ui/KeypressSpacebar.ogg",
-                "/system/product/media/audio/ui/KeypressSpacebar.ogg"
-            )
-        )
-        sndDelSysId = tryLoadSound(
-            pool,
-            listOf(
-                "/system/media/audio/ui/KeypressDelete.ogg",
-                "/product/media/audio/ui/KeypressDelete.ogg",
-                "/system_ext/media/audio/ui/KeypressDelete.ogg",
-                "/system/product/media/audio/ui/KeypressDelete.ogg"
-            )
-        )
-        sndEnterSysId = tryLoadSound(
-            pool,
-            listOf(
-                "/system/media/audio/ui/KeypressReturn.ogg",
-                "/product/media/audio/ui/KeypressReturn.ogg",
-                "/system_ext/media/audio/ui/KeypressReturn.ogg",
-                "/system/product/media/audio/ui/KeypressReturn.ogg"
-            )
-        )
+        soundPool = pool
+        return pool
+    }
 
-        listOf(
-            KeyboardSoundProfile.ONEUI8,
-            KeyboardSoundProfile.IOS18,
-            KeyboardSoundProfile.GBOARD,
-            KeyboardSoundProfile.MECHANICAL,
-            KeyboardSoundProfile.TYPEWRITER,
-            KeyboardSoundProfile.WATERDROP
-        ).forEach { prof ->
-            listOf("std", "space", "del", "enter").forEach { rk ->
-                writeProfileWav(prof, rk)?.let { path ->
-                    val id = pool.load(path, 1)
-                    if (id > 0) profileSampleIds["${prof.id}_$rk"] = id
+    @Synchronized
+    private fun loadProfileSamples(pool: SoundPool, targetProfile: KeyboardSoundProfile) {
+        if (targetProfile == KeyboardSoundProfile.SYSTEM) {
+            if (!sysSoundsLoaded) {
+                sndStdSysId = tryLoadSound(
+                    pool,
+                    listOf(
+                        "/system/media/audio/ui/KeypressStandard.ogg",
+                        "/product/media/audio/ui/KeypressStandard.ogg",
+                        "/system_ext/media/audio/ui/KeypressStandard.ogg",
+                        "/system/product/media/audio/ui/KeypressStandard.ogg"
+                    )
+                )
+                sndSpaceSysId = tryLoadSound(
+                    pool,
+                    listOf(
+                        "/system/media/audio/ui/KeypressSpacebar.ogg",
+                        "/product/media/audio/ui/KeypressSpacebar.ogg",
+                        "/system_ext/media/audio/ui/KeypressSpacebar.ogg",
+                        "/system/product/media/audio/ui/KeypressSpacebar.ogg"
+                    )
+                )
+                sndDelSysId = tryLoadSound(
+                    pool,
+                    listOf(
+                        "/system/media/audio/ui/KeypressDelete.ogg",
+                        "/product/media/audio/ui/KeypressDelete.ogg",
+                        "/system_ext/media/audio/ui/KeypressDelete.ogg",
+                        "/system/product/media/audio/ui/KeypressDelete.ogg"
+                    )
+                )
+                sndEnterSysId = tryLoadSound(
+                    pool,
+                    listOf(
+                        "/system/media/audio/ui/KeypressReturn.ogg",
+                        "/product/media/audio/ui/KeypressReturn.ogg",
+                        "/system_ext/media/audio/ui/KeypressReturn.ogg",
+                        "/system/product/media/audio/ui/KeypressReturn.ogg"
+                    )
+                )
+                sysSoundsLoaded = true
+            }
+            if (sndStdSysId == 0 && loadedProfiles.add(KeyboardSoundProfile.GBOARD.id)) {
+                listOf("std", "space", "del", "enter").forEach { rk ->
+                    writeProfileWav(KeyboardSoundProfile.GBOARD, rk)?.let { path ->
+                        val id = pool.load(path, 1)
+                        if (id > 0) profileSampleIds["${KeyboardSoundProfile.GBOARD.id}_$rk"] = id
+                    }
                 }
             }
+            return
         }
-        soundPool = pool
+        if (!loadedProfiles.add(targetProfile.id)) return
+        listOf("std", "space", "del", "enter").forEach { rk ->
+            writeProfileWav(targetProfile, rk)?.let { path ->
+                val id = pool.load(path, 1)
+                if (id > 0) profileSampleIds["${targetProfile.id}_$rk"] = id
+            }
+        }
+    }
+
+    private fun ensureSoundPoolAsync(targetProfile: KeyboardSoundProfile) {
+        val alreadyReady = soundPool != null &&
+            (if (targetProfile == KeyboardSoundProfile.SYSTEM) sysSoundsLoaded else loadedProfiles.contains(targetProfile.id))
+        if (alreadyReady || soundPoolPreparing) return
+        soundPoolPreparing = true
+        Thread {
+            try {
+                val pool = createOrGetSoundPool()
+                loadProfileSamples(pool, targetProfile)
+            } catch (_: Throwable) {
+            } finally {
+                soundPoolPreparing = false
+            }
+        }.apply {
+            isDaemon = true
+            name = "KbAudioPrep"
+        }.start()
+    }
+
+    private fun ensureSoundPool() {
+        val pool = createOrGetSoundPool()
+        loadProfileSamples(pool, soundProfile)
+    }
+
+    @Synchronized
+    fun releaseAudioResources() {
+        soundPool?.release()
+        soundPool = null
+        loadedSoundIds.clear()
+        profileSampleIds.clear()
+        loadedProfiles.clear()
+        sysSoundsLoaded = false
+        soundPoolPreparing = false
+        sndStdSysId = 0
+        sndSpaceSysId = 0
+        sndDelSysId = 0
+        sndEnterSysId = 0
     }
 
     private fun pickReadySoundId(vararg ids: Int): Int {
@@ -1294,14 +1420,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         previewPopup?.dismiss()
         themePopup?.dismiss()
         settingsPopup?.dismiss()
-        soundPool?.release()
-        soundPool = null
-        loadedSoundIds.clear()
-        profileSampleIds.clear()
-        sndStdSysId = 0
-        sndSpaceSysId = 0
-        sndDelSysId = 0
-        sndEnterSysId = 0
+        previewBgCache.clear()
+        supportedEmojiCache.clear()
+        releaseAudioResources()
     }
 
     override fun computeScroll() {
@@ -2050,6 +2171,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                 when (finalState) {
                     DragState.SWIPE_LANG -> {
                         val nextLang = if (isEnglishEffective()) KeyboardMode.KHMER else KeyboardMode.ENGLISH
+                        if (nextLang == KeyboardMode.ENGLISH) {
+                            KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(context)
+                        }
                         previousLang = nextLang
                         if (mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
                             mode = nextLang
