@@ -1,0 +1,5 @@
+# Copy to local.properties only if building from terminal without Android Studio.
+# Android Studio generates local.properties automatically when opening the project.
+# macOS:   sdk.dir=/Users/YOUR_NAME/Library/Android/sdk
+# Windows: sdk.dir=C\:\\Users\\YOUR_NAME\\AppData\\Local\\Android\\Sdk
+# Linux:   sdk.dir=/home/YOUR_NAME/Android/Sdk
