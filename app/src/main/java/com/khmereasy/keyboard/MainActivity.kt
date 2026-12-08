@@ -15,6 +15,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -45,7 +46,16 @@ import java.io.FileOutputStream
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var tvSetupSubtitle: TextView
+    private lateinit var tvLanguageLabel: TextView
+    private lateinit var layoutLanguageToggle: View
+    private lateinit var btnLangKm: TextView
+    private lateinit var btnLangEn: TextView
+    private lateinit var tvTestSectionTitle: TextView
+    private lateinit var btnClearTest: TextView
     private lateinit var etTestBox: EditText
+    private lateinit var tvTelegramLink: TextView
+    private lateinit var tvThemeSectionTitle: TextView
     private lateinit var tvActiveThemeBadge: TextView
     private lateinit var btnThemeWhite: TextView
     private lateinit var btnThemeDark: TextView
@@ -56,11 +66,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPickCustomBg: TextView
     private lateinit var btnCropCustomBg: TextView
     private lateinit var btnClearCustomBg: TextView
+    private lateinit var tvCustomOpacityLabel: TextView
     private lateinit var tvCustomOpacityValue: TextView
     private lateinit var seekCustomKeyOpacity: SeekBar
     private lateinit var btnOpenTextColorPicker: View
+    private lateinit var tvTextColorPickerLabel: TextView
     private lateinit var viewTopTextColorDot: View
     private lateinit var viewBottomTextColorDot: View
+    private lateinit var tvCardInstall: TextView
+    private lateinit var tvCardActivate: TextView
+    private lateinit var tvCardGuide: TextView
+    private lateinit var tvCreatorCredit: TextView
 
     private val pickCustomBgLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -104,8 +120,16 @@ class MainActivity : AppCompatActivity() {
         val cardInstall = findViewById<View>(R.id.cardInstallKeyboard)
         val cardActivate = findViewById<View>(R.id.cardActivateKeyboard)
         val cardGuide = findViewById<View>(R.id.cardUserGuide)
-        val btnClearTest = findViewById<TextView>(R.id.btnClearTest)
 
+        tvSetupSubtitle = findViewById(R.id.tvSetupSubtitle)
+        tvLanguageLabel = findViewById(R.id.tvLanguageLabel)
+        layoutLanguageToggle = findViewById(R.id.layoutLanguageToggle)
+        btnLangKm = findViewById(R.id.btnLangKm)
+        btnLangEn = findViewById(R.id.btnLangEn)
+        tvTestSectionTitle = findViewById(R.id.tvTestSectionTitle)
+        btnClearTest = findViewById(R.id.btnClearTest)
+        tvTelegramLink = findViewById(R.id.tvTelegramLink)
+        tvThemeSectionTitle = findViewById(R.id.tvThemeSectionTitle)
         tvActiveThemeBadge = findViewById(R.id.tvActiveThemeBadge)
         btnThemeWhite = findViewById(R.id.btnThemeWhite)
         btnThemeDark = findViewById(R.id.btnThemeDark)
@@ -116,11 +140,20 @@ class MainActivity : AppCompatActivity() {
         btnPickCustomBg = findViewById(R.id.btnPickCustomBg)
         btnCropCustomBg = findViewById(R.id.btnCropCustomBg)
         btnClearCustomBg = findViewById(R.id.btnClearCustomBg)
+        tvCustomOpacityLabel = findViewById(R.id.tvCustomOpacityLabel)
         tvCustomOpacityValue = findViewById(R.id.tvCustomOpacityValue)
         seekCustomKeyOpacity = findViewById(R.id.seekCustomKeyOpacity)
         btnOpenTextColorPicker = findViewById(R.id.btnOpenTextColorPicker)
+        tvTextColorPickerLabel = findViewById(R.id.tvTextColorPickerLabel)
         viewTopTextColorDot = findViewById(R.id.viewTopTextColorDot)
         viewBottomTextColorDot = findViewById(R.id.viewBottomTextColorDot)
+        tvCardInstall = findViewById(R.id.tvCardInstall)
+        tvCardActivate = findViewById(R.id.tvCardActivate)
+        tvCardGuide = findViewById(R.id.tvCardGuide)
+        tvCreatorCredit = findViewById(R.id.tvCreatorCredit)
+
+        btnLangKm.setOnClickListener { selectAppLanguage("km") }
+        btnLangEn.setOnClickListener { selectAppLanguage("en") }
 
         etTestBox = findViewById(R.id.etTestBox)
         etTestBox.background = GradientDrawable().apply {
@@ -194,7 +227,8 @@ class MainActivity : AppCompatActivity() {
                 .putLong("custom_bg_updated_at", System.currentTimeMillis())
                 .apply()
             refreshThemeSelectionUi()
-            Toast.makeText(this, "បានលុបរូបភាព Background រួចរាល់", Toast.LENGTH_SHORT).show()
+            val msg = if (isEnglishAppLang()) "Background image removed" else "បានលុបរូបភាពផ្ទៃខាងក្រោយរួចរាល់"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
 
         seekCustomKeyOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -216,6 +250,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
+        refreshLocalizationUi()
         refreshThemeSelectionUi()
 
         cardTelegram.setOnClickListener {
@@ -238,13 +273,20 @@ class MainActivity : AppCompatActivity() {
                 imm.showInputMethodPicker()
                 etTestBox.requestFocus()
             } else {
+                val isEn = isEnglishAppLang()
                 AlertDialog.Builder(this)
-                    .setTitle("សូមបញ្ចូលក្តារចុចជាមុនសិន")
-                    .setMessage("សូមចុច 'បញ្ចូលក្តារចុច' ដើម្បីបើកដំណើរការ Khmer Easy Keyboard ក្នុង Settings ជាមុនសិន។")
-                    .setPositiveButton("ទៅកាន់ Settings") { _, _ ->
+                    .setTitle(if (isEn) "Enable Keyboard First" else "សូមបញ្ចូលក្តារចុចជាមុនសិន")
+                    .setMessage(
+                        if (isEn) {
+                            "Please tap '1. Enable Keyboard' to turn on Khmer Easy Keyboard in System Settings first."
+                        } else {
+                            "សូមចុច '១. បញ្ចូលក្តារចុច' ដើម្បីបើកដំណើរការ Khmer Easy Keyboard នៅក្នុងការកំណត់ជាមុនសិន។"
+                        }
+                    )
+                    .setPositiveButton(if (isEn) "Open Settings" else "ទៅកាន់ការកំណត់") { _, _ ->
                         startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
                     }
-                    .setNegativeButton("បិទ", null)
+                    .setNegativeButton(if (isEn) "Close" else "បិទ", null)
                     .show()
             }
         }
@@ -258,6 +300,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshLocalizationUi()
         refreshThemeSelectionUi()
     }
 
@@ -316,6 +359,61 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isEnglishAppLang(): Boolean {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        return ThemeColorPrefs.isEnglishAppLang(prefs)
+    }
+
+    private fun selectAppLanguage(lang: String) {
+        getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putString("app_language", if (lang == "en") "en" else "km")
+            .apply()
+        refreshLocalizationUi()
+        refreshThemeSelectionUi()
+    }
+
+    private fun refreshLocalizationUi() {
+        val isEn = isEnglishAppLang()
+        val density = resources.displayMetrics.density
+
+        layoutLanguageToggle.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#F1F5F9"))
+            cornerRadius = 10f * density
+            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#E2E8F0"))
+        }
+        fun styleLangBtn(btn: TextView, active: Boolean) {
+            btn.background = if (active) GradientDrawable().apply {
+                setColor(Color.parseColor("#1A73E8"))
+                cornerRadius = 8f * density
+            } else null
+            btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#475569"))
+            btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+        }
+        styleLangBtn(btnLangKm, !isEn)
+        styleLangBtn(btnLangEn, isEn)
+
+        tvSetupSubtitle.text = if (isEn) "Khmer-English Flick Keyboard" else "ក្តារចុចខ្មែរ-អង់គ្លេស • វាយលឿន One UI"
+        tvLanguageLabel.text = if (isEn) "Language" else "ភាសា"
+        tvTestSectionTitle.text = if (isEn) "Test Typing" else "សាកល្បងវាយអក្សរ"
+        btnClearTest.text = if (isEn) "Clear" else "សម្អាត"
+        etTestBox.hint = if (isEn) "Tap here to test Khmer or English typing..." else "ចុចទីនេះដើម្បីសាកល្បងវាយអក្សរខ្មែរ ឬអង់គ្លេស..."
+        tvTelegramLink.text = if (isEn) "Telegram Group" else "ក្រុម Telegram"
+        tvThemeSectionTitle.text = if (isEn) "Keyboard Theme" else "ផ្ទៃក្តារចុច"
+        btnThemeWhite.text = if (isEn) "White" else "ពណ៌ស"
+        btnThemeDark.text = if (isEn) "Dark" else "ពណ៌ខ្មៅ"
+        btnThemeDeepDark.text = if (isEn) "Deep Dark" else "ខ្មៅដិត"
+        btnThemeCustom.text = if (isEn) "Photo" else "រូបភាព"
+        btnCropCustomBg.text = if (isEn) "Crop / Zoom" else "កាត់ / ពង្រីក"
+        btnClearCustomBg.text = if (isEn) "Remove" else "លុបរូប"
+        tvCustomOpacityLabel.text = if (isEn) "Key Opacity" else "កម្រិតស្រអាប់គ្រាប់ចុច"
+        tvTextColorPickerLabel.text = if (isEn) "Key Text Color (Top / Bottom)" else "ប្តូរពណ៌តួរអក្សរ (ខាងលើ / ខាងក្រោម)"
+        tvCardInstall.text = if (isEn) "1. Enable Keyboard" else "១. បញ្ចូលក្តារចុច"
+        tvCardActivate.text = if (isEn) "2. Select Keyboard" else "២. ដំណើរការក្តារចុច"
+        tvCardGuide.text = if (isEn) "3. User Guide" else "៣. របៀបប្រើប្រាស់"
+        tvCreatorCredit.text = if (isEn) "Created by Sothea" else "បង្កើតដោយ សុធា"
+    }
+
     private fun selectTheme(theme: KeyboardTheme) {
         getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
             .edit()
@@ -370,7 +468,8 @@ class MainActivity : AppCompatActivity() {
             refreshThemeSelectionUi()
             showCropCustomBgDialog()
         } catch (_: Throwable) {
-            Toast.makeText(this, "មិនអាចបើករូបភាព ឬ GIF នេះបានទេ", Toast.LENGTH_SHORT).show()
+            val msg = if (isEnglishAppLang()) "Unable to open this image or GIF" else "មិនអាចបើករូបភាព ឬរូបចលនានេះបានទេ"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -622,15 +721,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun showCropCustomBgDialog() {
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val isEn = isEnglishAppLang()
         val curZoom = prefs.getFloat("custom_bg_zoom", 1f).coerceIn(1f, 3.5f)
         val curPanX = prefs.getFloat("custom_bg_pan_x", 0f).coerceIn(-1f, 1f)
         val curPanY = prefs.getFloat("custom_bg_pan_y", 0f).coerceIn(-1f, 1f)
         val keyAlpha = prefs.getFloat("custom_bg_key_alpha", 0.28f).coerceIn(0.08f, 0.68f)
-        val keyTextColor = if (prefs.getBoolean("custom_top_text_enabled", false)) {
-            prefs.getInt("custom_top_text_color", Color.WHITE)
-        } else {
-            Color.WHITE
-        }
+        val (topEnabled, topColor) = ThemeColorPrefs.readTopColor(prefs, KeyboardTheme.CUSTOM)
+        val keyTextColor = if (topEnabled) topColor else KeyboardTheme.CUSTOM.defaultTextColors().first
         val density = resources.displayMetrics.density
 
         val container = LinearLayout(this).apply {
@@ -640,7 +737,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         container.addView(TextView(this).apply {
-            text = "អូសរូបដើម្បីរំកិល និងប្រើ Zoom ខាងក្រោម (ឬ Pinch ២ម្រាម)"
+            text = if (isEn) {
+                "Drag photo to adjust position, or pinch / slide below to zoom"
+            } else {
+                "អូសរូបដើម្បីរំកិល និងប្រើការពង្រីកខាងក្រោម (ឬប្រើម្រាមដៃ២)"
+            }
             textSize = 12f
             setTextColor(Color.parseColor("#475569"))
             setPadding(0, 0, 0, (10 * density).toInt())
@@ -661,7 +762,7 @@ class MainActivity : AppCompatActivity() {
         }
         zoomHeader.addView(TextView(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            text = "ទំហំពង្រីក (Zoom)"
+            text = if (isEn) "Zoom" else "ទំហំពង្រីក"
             textSize = 12.5f
             setTextColor(Color.parseColor("#0F172A"))
         })
@@ -709,7 +810,7 @@ class MainActivity : AppCompatActivity() {
             seekZoom.progress = ((next - 1f) * 100f).toInt().coerceIn(0, 250)
             tvZoomVal.text = "${(next * 100).toInt()}%"
         }
-        val btnReset = makeSmallBtn("ដើម") {
+        val btnReset = makeSmallBtn(if (isEn) "Reset" else "ដើម") {
             cropView.resetTransform()
             seekZoom.progress = 0
             tvZoomVal.text = "100%"
@@ -743,9 +844,9 @@ class MainActivity : AppCompatActivity() {
         container.addView(zoomControls)
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("កាត់ និងពង្រីករូប Background")
+            .setTitle(if (isEn) "Crop & Zoom Background" else "កាត់ និងពង្រីករូបផ្ទៃខាងក្រោយ")
             .setView(container)
-            .setPositiveButton("រក្សាទុកទីតាំង") { _, _ ->
+            .setPositiveButton(if (isEn) "Save" else "រក្សាទុកទីតាំង") { _, _ ->
                 prefs.edit()
                     .putString("keyboard_theme", KeyboardTheme.CUSTOM.id)
                     .putFloat("custom_bg_zoom", cropView.zoom.coerceIn(1f, 3.5f))
@@ -754,20 +855,20 @@ class MainActivity : AppCompatActivity() {
                     .putLong("custom_bg_updated_at", System.currentTimeMillis())
                     .apply()
                 refreshThemeSelectionUi()
-                Toast.makeText(this, "បានរក្សាទុកទីតាំង និងពង្រីករួចរាល់!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    if (isEn) "Position & zoom saved!" else "បានរក្សាទុកទីតាំង និងពង្រីករួចរាល់!",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
-            .setNegativeButton("បិទ", null)
+            .setNegativeButton(if (isEn) "Close" else "បិទ", null)
             .create()
         dialog.setOnDismissListener { cropView.release() }
         dialog.show()
     }
 
-    private fun defaultColorsForTheme(theme: KeyboardTheme): Pair<Int, Int> = when (theme) {
-        KeyboardTheme.ONEUI_WHITE -> Color.parseColor("#0F172A") to Color.parseColor("#3B82F6")
-        KeyboardTheme.ONEUI_DARK -> Color.WHITE to Color.parseColor("#CBD5E1")
-        KeyboardTheme.DEEP_DARK -> Color.parseColor("#F1F5F9") to Color.parseColor("#94A3B8")
-        KeyboardTheme.CUSTOM -> Color.WHITE to Color.argb(200, 255, 255, 255)
-    }
+    private fun defaultColorsForTheme(theme: KeyboardTheme): Pair<Int, Int> =
+        theme.defaultTextColors()
 
     private fun previewKeyBgForTheme(theme: KeyboardTheme): Int = when (theme) {
         KeyboardTheme.ONEUI_WHITE -> Color.WHITE
@@ -1155,13 +1256,12 @@ class MainActivity : AppCompatActivity() {
     private fun showCustomTextColorDialog() {
         hideSoftKeyboardNow()
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val isEn = isEnglishAppLang()
         val activeTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
         val (defTop, defBottom) = defaultColorsForTheme(activeTheme)
 
-        val initTopEnabled = prefs.getBoolean("custom_top_text_enabled", false)
-        val initTopColor = prefs.getInt("custom_top_text_color", defTop)
-        val initBotEnabled = prefs.getBoolean("custom_bottom_text_enabled", false)
-        val initBotColor = prefs.getInt("custom_bottom_text_color", defBottom)
+        val (initTopEnabled, initTopColor) = ThemeColorPrefs.readTopColor(prefs, activeTheme)
+        val (initBotEnabled, initBotColor) = ThemeColorPrefs.readBottomColor(prefs, activeTheme)
 
         var draftTopEnabled = initTopEnabled
         var draftTopColor = initTopColor
@@ -1220,8 +1320,8 @@ class MainActivity : AppCompatActivity() {
             return btn to (dot to tv)
         }
 
-        val (btnTabTop, topTabViews) = makeTabBtn("អក្សរខាងលើ")
-        val (btnTabBot, botTabViews) = makeTabBtn("អក្សរខាងក្រោម")
+        val (btnTabTop, topTabViews) = makeTabBtn(if (isEn) "Top Text" else "អក្សរខាងលើ")
+        val (btnTabBot, botTabViews) = makeTabBtn(if (isEn) "Bottom Text" else "អក្សរខាងក្រោម")
         tabBar.addView(btnTabTop)
         tabBar.addView(btnTabBot)
         topSection.addView(tabBar)
@@ -1233,7 +1333,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, (14 * density).toInt(), 0, (10 * density).toInt())
         }
         compareRow.addView(TextView(this).apply {
-            text = "Current"
+            text = if (isEn) "Current" else "បច្ចុប្បន្ន"
             textSize = 13f
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             setTextColor(Color.parseColor("#D4D4D8"))
@@ -1244,7 +1344,7 @@ class MainActivity : AppCompatActivity() {
         val capsuleView = SplitCapsulePreviewView(this)
         compareRow.addView(capsuleView)
         compareRow.addView(TextView(this).apply {
-            text = "New"
+            text = if (isEn) "New" else "ថ្មី"
             textSize = 13f
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setTextColor(Color.parseColor("#D4D4D8"))
@@ -1432,7 +1532,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, (8 * density).toInt(), 0, (10 * density).toInt())
         }
         recentHeader.addView(TextView(this).apply {
-            text = "Recently used colors"
+            text = if (isEn) "Recently used colors" else "ពណ៌ដែលទើបប្រើថ្មីៗ"
             textSize = 12f
             setTextColor(Color.parseColor("#9E9EA4"))
             setPadding(0, 0, (10 * density).toInt(), 0)
@@ -1514,7 +1614,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { onClick() }
             }
 
-        val btnDefault = makeBottomBtn("លំនាំដើម", "#D4D4D8", false) {
+        val btnDefault = makeBottomBtn(if (isEn) "Default" else "លំនាំដើម", "#D4D4D8", false) {
             if (editingTop) {
                 draftTopEnabled = false
                 draftTopColor = defTop
@@ -1524,10 +1624,10 @@ class MainActivity : AppCompatActivity() {
             }
             syncUi()
         }
-        val btnCancel = makeBottomBtn("បោះបង់", "#60A5FA", false) {
+        val btnCancel = makeBottomBtn(if (isEn) "Cancel" else "បោះបង់", "#60A5FA", false) {
             dialog.dismiss()
         }
-        val btnDone = makeBottomBtn("រួចរាល់", "#60A5FA", true) {
+        val btnDone = makeBottomBtn(if (isEn) "Done" else "រួចរាល់", "#60A5FA", true) {
             val updatedRecent = recentList.toMutableList()
             fun pushRec(col: Int) {
                 updatedRecent.remove(col)
@@ -1542,12 +1642,14 @@ class MainActivity : AppCompatActivity() {
             if (draftTopEnabled && editingTop) pushRec(draftTopColor)
             if (draftBotEnabled && !editingTop) pushRec(draftBotColor)
 
-            prefs.edit()
-                .putBoolean("custom_top_text_enabled", draftTopEnabled)
-                .putInt("custom_top_text_color", draftTopColor)
-                .putBoolean("custom_bottom_text_enabled", draftBotEnabled)
-                .putInt("custom_bottom_text_color", draftBotColor)
-                .apply()
+            ThemeColorPrefs.saveColors(
+                prefs,
+                activeTheme,
+                draftTopEnabled,
+                draftTopColor,
+                draftBotEnabled,
+                draftBotColor
+            )
             saveRecentColors(prefs, updatedRecent)
             refreshThemeSelectionUi()
             dialog.dismiss()
@@ -1583,22 +1685,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshThemeSelectionUi() {
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val isEn = ThemeColorPrefs.isEnglishAppLang(prefs)
         val activeTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
         val opacity = prefs.getFloat("custom_bg_key_alpha", 0.28f).coerceIn(0.08f, 0.68f)
-        val (defTop, defBottom) = defaultColorsForTheme(activeTheme)
-        val topDotCol = if (prefs.getBoolean("custom_top_text_enabled", false)) {
-            prefs.getInt("custom_top_text_color", defTop)
-        } else {
-            defTop
-        }
-        val botDotCol = if (prefs.getBoolean("custom_bottom_text_enabled", false)) {
-            prefs.getInt("custom_bottom_text_color", defBottom)
-        } else {
-            defBottom
-        }
+        val topDotCol = ThemeColorPrefs.readTopColor(prefs, activeTheme).second
+        val botDotCol = ThemeColorPrefs.readBottomColor(prefs, activeTheme).second
         val density = resources.displayMetrics.density
 
-        tvActiveThemeBadge.text = activeTheme.labelKm
+        tvActiveThemeBadge.text = activeTheme.label(isEn)
 
         val buttons = listOf(
             btnThemeWhite to KeyboardTheme.ONEUI_WHITE,
@@ -1630,7 +1724,11 @@ class MainActivity : AppCompatActivity() {
         layoutCustomThemeControls.visibility = if (activeTheme == KeyboardTheme.CUSTOM) View.VISIBLE else View.GONE
         btnCropCustomBg.visibility = if (hasBg) View.VISIBLE else View.GONE
         btnClearCustomBg.visibility = if (hasBg) View.VISIBLE else View.GONE
-        btnPickCustomBg.text = if (hasBg) "ប្តូររូប / GIF" else "រូបភាព / GIF"
+        btnPickCustomBg.text = if (isEn) {
+            if (hasBg) "Change Photo / GIF" else "Photo / GIF"
+        } else {
+            if (hasBg) "ប្តូររូប / រូបចលនា" else "រូបភាព / រូបចលនា"
+        }
         tvCustomOpacityValue.text = "${(opacity * 100).toInt()}%"
         seekCustomKeyOpacity.progress = ((opacity - 0.08f) * 100f).toInt().coerceIn(0, 60)
 
@@ -1672,23 +1770,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showUserGuideDialog() {
-        val guide = """
-            • ចុចធម្មតា (Tap) = វាយអក្សរខាងលើ
-            • អូសចុះក្រោម (Flick Down) = វាយអក្សរខាងក្រោម
-            • ចុច Space ម្ដង = ដកឃ្លាធម្មតា (Space)
-            • អូស Space ទៅឆ្វេង ឬស្ដាំ = ប្ដូរភាសា (ខ្មែរ ↔ ENGLISH)
-            • សង្កត់ Space ឱ្យជាប់ រួចអូសឆ្វេង/ស្ដាំ = ផ្លាស់ទី Cursor
-            • ចុចលឿនលើ Space ២ដង = រក្សាទុកពាក្យដែលបានវាយ
-            • អូសលើផ្ទៃ Keyboard ទៅឆ្វេង = លុបអក្សរ ១ តួ
-            • សង្កត់ ··· ឬបើកកម្មវិធី = ប្តូរ Theme, ដាក់រូបភាព/GIF, កាត់/ពង្រីក និងពណ៌អក្សរលើ/ក្រោម
-            • កែអក្សរអង់គ្លេសស្វ័យប្រវត្តិ (Auto-Spell EN) ដោយវចនានុក្រមពេញ 125,000+ ពាក្យ
-            • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = Settings + Clipboard + Sound + Vibration + Size
-        """.trimIndent()
+        val isEn = isEnglishAppLang()
+        val guide = if (isEn) {
+            """
+                • Tap = Type top character
+                • Flick Down = Type bottom character
+                • Single tap Space = Insert space
+                • Swipe Space left/right = Switch Language (Khmer ↔ English)
+                • Hold Space & slide left/right = Move cursor
+                • Double-tap Space quickly = Save last typed word
+                • Swipe left across keyboard = Delete 1 character
+                • Open App or tap Palette button = Switch Themes, set Photo/GIF, Crop/Zoom & customize top/bottom key text colors per theme
+                • Auto-Spell English = Full 125,000+ word dictionary
+                • Tap ⚙ on suggestion bar = Settings, Clipboard, Sound, Vibration & Size
+            """.trimIndent()
+        } else {
+            """
+                • ចុចធម្មតា = វាយអក្សរខាងលើ
+                • អូសចុះក្រោម = វាយអក្សរខាងក្រោម
+                • ចុចដកឃ្លាម្ដង = ដកឃ្លាធម្មតា
+                • អូសដកឃ្លាទៅឆ្វេង ឬស្ដាំ = ប្ដូរភាសា (ខ្មែរ ↔ អង់គ្លេស)
+                • សង្កត់ដកឃ្លាឱ្យជាប់ រួចអូសឆ្វេង/ស្ដាំ = ផ្លាស់ទីទស្សន៍ទ្រនិច
+                • ចុចលឿនលើដកឃ្លា ២ដង = រក្សាទុកពាក្យដែលបានវាយ
+                • អូសលើផ្ទៃក្តារចុចទៅឆ្វេង = លុបអក្សរ ១ តួ
+                • បើកកម្មវិធី ឬចុចប៊ូតុងពណ៌ = ប្តូរផ្ទៃ, ដាក់រូបភាព/រូបចលនា, កាត់/ពង្រីក និងពណ៌អក្សរលើ/ក្រោមតាមផ្ទៃនីមួយៗ
+                • កែអក្សរអង់គ្លេសស្វ័យប្រវត្តិ = វចនានុក្រមពេញ 125,000+ ពាក្យ
+                • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = ការកំណត់, ក្តារតម្បៀតខ្ទាស់, សំឡេង, រំញ័រ និងទំហំ
+            """.trimIndent()
+        }
 
         AlertDialog.Builder(this)
-            .setTitle("របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.4.2")
+            .setTitle(
+                if (isEn) {
+                    "Khmer Easy Keyboard v1.4.3 Guide"
+                } else {
+                    "របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.4.3"
+                }
+            )
             .setMessage(guide)
-            .setPositiveButton("យល់ព្រម", null)
+            .setPositiveButton(if (isEn) "OK" else "យល់ព្រម", null)
             .show()
     }
 }

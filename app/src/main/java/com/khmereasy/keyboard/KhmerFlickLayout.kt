@@ -1,6 +1,8 @@
 package com.khmereasy.keyboard
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Color
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.zip.GZIPInputStream
@@ -9,11 +11,26 @@ enum class KeyboardMode {
     KHMER, ENGLISH, SYMBOLS, EMOJI
 }
 
-enum class KeyboardTheme(val id: String, val labelKm: String, val swatchHex: String, val borderHex: String) {
-    ONEUI_WHITE("oneui-blue", "ពណ៌ស", "#FFFFFF", "#CBD5E1"),
-    ONEUI_DARK("oneui-dark", "ពណ៌ខ្មៅ", "#111827", "#475569"),
-    DEEP_DARK("deep-dark", "Deep Dark", "#000000", "#334155"),
-    CUSTOM("custom", "ផ្ទាល់ខ្លួន (រូបភាព)", "#6366F1", "#A5B4FC");
+enum class KeyboardTheme(
+    val id: String,
+    val labelKm: String,
+    val labelEn: String,
+    val swatchHex: String,
+    val borderHex: String
+) {
+    ONEUI_WHITE("oneui-blue", "ពណ៌ស", "White", "#FFFFFF", "#CBD5E1"),
+    ONEUI_DARK("oneui-dark", "ពណ៌ខ្មៅ", "Dark", "#111827", "#475569"),
+    DEEP_DARK("deep-dark", "ខ្មៅដិត", "Deep Dark", "#000000", "#334155"),
+    CUSTOM("custom", "ផ្ទាល់ខ្លួន (រូបភាព)", "Custom Photo", "#6366F1", "#A5B4FC");
+
+    fun label(isEn: Boolean): String = if (isEn) labelEn else labelKm
+
+    fun defaultTextColors(): Pair<Int, Int> = when (this) {
+        ONEUI_WHITE -> Color.parseColor("#0F172A") to Color.parseColor("#3B82F6")
+        ONEUI_DARK -> Color.WHITE to Color.parseColor("#CBD5E1")
+        DEEP_DARK -> Color.parseColor("#F1F5F9") to Color.parseColor("#94A3B8")
+        CUSTOM -> Color.WHITE to Color.argb(200, 255, 255, 255)
+    }
 
     companion object {
         fun fromId(id: String?): KeyboardTheme = when (id) {
@@ -25,14 +42,121 @@ enum class KeyboardTheme(val id: String, val labelKm: String, val swatchHex: Str
     }
 }
 
-enum class KeyboardSoundProfile(val id: String, val labelKm: String, val descKm: String) {
-    ONEUI8("oneui8", "Samsung One UI (2026)", "Original Galaxy soft sine tap"),
-    IOS18("ios18", "iOS (iPhone 2026)", "Original iPhone crisp Tock click"),
-    GBOARD("gboard", "Gboard (Pixel)", "Clean matte Pixel tap"),
-    MECHANICAL("mechanical", "Mechanical Thock", "Deep PBT creamy switch"),
-    TYPEWRITER("typewriter", "Classic Typewriter", "Crisp vintage metallic strike"),
-    WATERDROP("waterdrop", "Water Drop", "Soft liquid droplet blip"),
-    SYSTEM("system", "System Default", "Device default key sound");
+object ThemeColorPrefs {
+    fun topEnabledKey(theme: KeyboardTheme): String = "custom_top_text_enabled_${theme.id}"
+    fun topColorKey(theme: KeyboardTheme): String = "custom_top_text_color_${theme.id}"
+    fun bottomEnabledKey(theme: KeyboardTheme): String = "custom_bottom_text_enabled_${theme.id}"
+    fun bottomColorKey(theme: KeyboardTheme): String = "custom_bottom_text_color_${theme.id}"
+
+    fun readTopColor(prefs: SharedPreferences, theme: KeyboardTheme): Pair<Boolean, Int> {
+        val def = theme.defaultTextColors().first
+        val keyEn = topEnabledKey(theme)
+        val keyCol = topColorKey(theme)
+        if (prefs.contains(keyEn)) {
+            val enabled = prefs.getBoolean(keyEn, false)
+            val color = prefs.getInt(keyCol, def)
+            return enabled to color
+        }
+        if (theme == KeyboardTheme.CUSTOM && prefs.getBoolean("custom_top_text_enabled", false)) {
+            return true to prefs.getInt("custom_top_text_color", def)
+        }
+        return false to def
+    }
+
+    fun readBottomColor(prefs: SharedPreferences, theme: KeyboardTheme): Pair<Boolean, Int> {
+        val def = theme.defaultTextColors().second
+        val keyEn = bottomEnabledKey(theme)
+        val keyCol = bottomColorKey(theme)
+        if (prefs.contains(keyEn)) {
+            val enabled = prefs.getBoolean(keyEn, false)
+            val color = prefs.getInt(keyCol, def)
+            return enabled to color
+        }
+        if (theme == KeyboardTheme.CUSTOM && prefs.getBoolean("custom_bottom_text_enabled", false)) {
+            return true to prefs.getInt("custom_bottom_text_color", def)
+        }
+        return false to def
+    }
+
+    fun saveColors(
+        prefs: SharedPreferences,
+        theme: KeyboardTheme,
+        topEnabled: Boolean,
+        topColor: Int,
+        bottomEnabled: Boolean,
+        bottomColor: Int
+    ) {
+        prefs.edit()
+            .putBoolean(topEnabledKey(theme), topEnabled)
+            .putInt(topColorKey(theme), topColor)
+            .putBoolean(bottomEnabledKey(theme), bottomEnabled)
+            .putInt(bottomColorKey(theme), bottomColor)
+            .apply()
+    }
+
+    fun isEnglishAppLang(prefs: SharedPreferences): Boolean =
+        prefs.getString("app_language", "km") == "en"
+}
+
+enum class KeyboardSoundProfile(
+    val id: String,
+    val labelKm: String,
+    val descKm: String,
+    val labelEn: String,
+    val descEn: String
+) {
+    ONEUI8(
+        "oneui8",
+        "សំឡេង One UI (2026)",
+        "សំឡេងចុចទន់ស្រទន់ដើម",
+        "Samsung One UI (2026)",
+        "Original Galaxy soft sine tap"
+    ),
+    IOS18(
+        "ios18",
+        "សំឡេង iOS (2026)",
+        "សំឡេងចុចច្បាស់បែបដើម",
+        "iOS (iPhone 2026)",
+        "Original iPhone crisp Tock click"
+    ),
+    GBOARD(
+        "gboard",
+        "សំឡេង Pixel",
+        "សំឡេងចុចស្អាតទំនើប",
+        "Gboard (Pixel)",
+        "Clean matte Pixel tap"
+    ),
+    MECHANICAL(
+        "mechanical",
+        "ក្តារចុចមេកានិច",
+        "សំឡេងគ្រាប់ចុចធ្ងន់ណែន",
+        "Mechanical Thock",
+        "Deep PBT creamy switch"
+    ),
+    TYPEWRITER(
+        "typewriter",
+        "ម៉ាស៊ីនអង្គុលីលេខ",
+        "សំឡេងប៉ះលោហៈបុរាណ",
+        "Classic Typewriter",
+        "Crisp vintage metallic strike"
+    ),
+    WATERDROP(
+        "waterdrop",
+        "ដំណក់ទឹក",
+        "សំឡេងដំណក់ទឹកស្រាល",
+        "Water Drop",
+        "Soft liquid droplet blip"
+    ),
+    SYSTEM(
+        "system",
+        "សំឡេងប្រព័ន្ធទូរស័ព្ទ",
+        "សំឡេងលំនាំដើមរបស់ម៉ាស៊ីន",
+        "System Default",
+        "Device default key sound"
+    );
+
+    fun label(isEn: Boolean): String = if (isEn) labelEn else labelKm
+    fun desc(isEn: Boolean): String = if (isEn) descEn else descKm
 
     companion object {
         fun fromId(id: String?): KeyboardSoundProfile = when (id) {

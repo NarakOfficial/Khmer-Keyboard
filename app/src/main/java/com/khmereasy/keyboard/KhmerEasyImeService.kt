@@ -3,14 +3,20 @@ package com.khmereasy.keyboard
 import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
 import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -23,6 +29,8 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     private val wordFreq = mutableMapOf<String, Int>()
     private var clipboardManager: ClipboardManager? = null
     private var clipListenerRegistered = false
+    private var lastLeftInset = 0
+    private var lastRightInset = 0
     private val idleHandler = Handler(Looper.getMainLooper())
     private val lightSleepRunnable = Runnable {
         keyboardView?.enterIdleSleep()
@@ -127,6 +135,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     override fun onCreateInputView(): View {
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         val savedTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        val isEn = ThemeColorPrefs.isEnglishAppLang(prefs)
         val savedScale = prefs.getFloat("keyboard_scale", 1.0f)
         val cornerDp = prefs.getFloat("key_corner_dp", 11f)
         val textScale = prefs.getFloat("key_text_scale", 1.0f)
@@ -139,6 +148,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val enAutoSpell = prefs.getBoolean("enable_en_auto_spell", true)
         val showNumbers = prefs.getBoolean("show_number_row", true)
         val view = FlickKeyboardView(this)
+        view.setAppLanguageEnglish(isEn)
         view.setTheme(savedTheme)
         view.reloadCustomBackgroundIfNeeded()
         view.setKeyboardScale(savedScale)
@@ -159,10 +169,16 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
                     WindowInsetsCompat.Type.captionBar() or
                     WindowInsetsCompat.Type.displayCutout()
             )
+            lastLeftInset = insets.left
+            lastRightInset = insets.right
             if (v.paddingLeft != insets.left || v.paddingRight != insets.right || v.paddingBottom != insets.bottom) {
                 v.setPadding(insets.left, 0, insets.right, insets.bottom)
                 v.requestLayout()
             }
+            val currentTheme = KeyboardTheme.fromId(
+                getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE).getString("keyboard_theme", null)
+            )
+            applyExtractAreaStyling(currentTheme)
             windowInsets
         }
         ViewCompat.requestApplyInsets(view)
@@ -171,19 +187,164 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         return view
     }
 
+    private fun themeSurfaceColor(theme: KeyboardTheme): Int = when (theme) {
+        KeyboardTheme.CUSTOM -> Color.parseColor("#0B1020")
+        KeyboardTheme.DEEP_DARK -> Color.parseColor("#000000")
+        KeyboardTheme.ONEUI_DARK -> Color.parseColor("#17191E")
+        else -> Color.parseColor("#E4ECF7")
+    }
+
+    private fun clearHorizontalMarginsAndPadding(v: View) {
+        val lp = v.layoutParams
+        if (lp is ViewGroup.MarginLayoutParams) {
+            if (lp.leftMargin != 0 || lp.rightMargin != 0 || lp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
+                lp.leftMargin = 0
+                lp.rightMargin = 0
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                v.layoutParams = lp
+            }
+        }
+        if (v.paddingLeft != 0 || v.paddingRight != 0) {
+            v.setPadding(0, v.paddingTop, 0, v.paddingBottom)
+        }
+    }
+
+    private fun applyExtractAreaStyling(theme: KeyboardTheme) {
+        val win = window?.window ?: return
+        val bgColor = themeSurfaceColor(theme)
+        val density = resources.displayMetrics.density
+
+        val inputArea = win.findViewById<ViewGroup>(android.R.id.inputArea)
+        if (inputArea != null) {
+            inputArea.setBackgroundColor(bgColor)
+            clearHorizontalMarginsAndPadding(inputArea)
+        }
+
+        val extractArea = win.findViewById<ViewGroup>(android.R.id.extractArea) ?: return
+        val fsParent = extractArea.parent as? ViewGroup
+        if (fsParent != null && fsParent != win.decorView) {
+            fsParent.setBackgroundColor(bgColor)
+            clearHorizontalMarginsAndPadding(fsParent)
+        }
+
+        extractArea.setBackgroundColor(bgColor)
+        val extractLp = extractArea.layoutParams
+        if (extractLp is ViewGroup.MarginLayoutParams) {
+            if (extractLp.leftMargin != 0 || extractLp.rightMargin != 0 || extractLp.width != ViewGroup.LayoutParams.MATCH_PARENT) {
+                extractLp.leftMargin = 0
+                extractLp.rightMargin = 0
+                extractLp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                extractArea.layoutParams = extractLp
+            }
+        }
+
+        val padH = (8 * density).toInt()
+        val padV = (6 * density).toInt()
+        val targetLeft = lastLeftInset + padH
+        val targetRight = lastRightInset + padH
+        if (extractArea.paddingLeft != targetLeft ||
+            extractArea.paddingTop != padV ||
+            extractArea.paddingRight != targetRight ||
+            extractArea.paddingBottom != padV
+        ) {
+            extractArea.setPadding(targetLeft, padV, targetRight, padV)
+        }
+
+        val isDark = theme != KeyboardTheme.ONEUI_WHITE
+        val fieldFill = when (theme) {
+            KeyboardTheme.CUSTOM -> Color.parseColor("#1C2436")
+            KeyboardTheme.DEEP_DARK -> Color.parseColor("#16181E")
+            KeyboardTheme.ONEUI_DARK -> Color.parseColor("#252830")
+            else -> Color.WHITE
+        }
+        val fieldStroke = if (isDark) Color.argb(60, 255, 255, 255) else Color.parseColor("#CBD5E1")
+        val fieldText = if (isDark) Color.WHITE else Color.parseColor("#0F172A")
+        val fieldHint = if (isDark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+        val btnFill = if (theme == KeyboardTheme.CUSTOM) Color.parseColor("#4F46E5") else Color.parseColor("#1A73E8")
+
+        fun styleChildren(group: ViewGroup) {
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i)
+                when {
+                    child is EditText || child.id == android.R.id.inputExtractEditText -> {
+                        child.background = GradientDrawable().apply {
+                            setColor(fieldFill)
+                            cornerRadius = 11f * density
+                            setStroke((1 * density).toInt().coerceAtLeast(1), fieldStroke)
+                        }
+                        val epH = (12 * density).toInt()
+                        val epV = (8 * density).toInt()
+                        child.setPadding(epH, epV, epH, epV)
+                        if (child is EditText) {
+                            child.setTextColor(fieldText)
+                            child.setHintTextColor(fieldHint)
+                        }
+                    }
+                    child is Button -> {
+                        child.background = GradientDrawable().apply {
+                            setColor(btnFill)
+                            cornerRadius = 10f * density
+                        }
+                        child.setTextColor(Color.WHITE)
+                        val bpH = (14 * density).toInt()
+                        val bpV = (6 * density).toInt()
+                        child.setPadding(bpH, bpV, bpH, bpV)
+                    }
+                    child is ViewGroup -> {
+                        child.setBackgroundColor(Color.TRANSPARENT)
+                        val clp = child.layoutParams
+                        if (clp is ViewGroup.MarginLayoutParams && (clp.leftMargin != 0 || clp.rightMargin != 0)) {
+                            clp.leftMargin = 0
+                            clp.rightMargin = 0
+                            child.layoutParams = clp
+                        }
+                        styleChildren(child)
+                    }
+                }
+            }
+        }
+        styleChildren(extractArea)
+    }
+
+    private fun applyCurrentExtractStyling() {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val theme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        applyExtractAreaStyling(theme)
+    }
+
+    override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isKeyboardVisible: Boolean) {
+        super.onConfigureWindow(win, isFullscreen, isKeyboardVisible)
+        win.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            if (isFullscreen) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        applyCurrentExtractStyling()
+    }
+
+    override fun onUpdateExtractingVisibility(ei: EditorInfo?) {
+        super.onUpdateExtractingVisibility(ei)
+        applyCurrentExtractStyling()
+    }
+
+    override fun onUpdateExtractingViews(ei: EditorInfo?) {
+        super.onUpdateExtractingViews(ei)
+        applyCurrentExtractStyling()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        keyboardView?.let { ViewCompat.requestApplyInsets(it) }
+        applyCurrentExtractStyling()
+    }
+
     private fun updateNavigationBarAppearance(theme: KeyboardTheme) {
         window?.window?.let { win ->
             WindowCompat.setDecorFitsSystemWindows(win, true)
             WindowCompat.getInsetsController(win, win.decorView).isAppearanceLightNavigationBars =
                 (theme != KeyboardTheme.ONEUI_DARK && theme != KeyboardTheme.DEEP_DARK && theme != KeyboardTheme.CUSTOM)
-            val bgColor = when (theme) {
-                KeyboardTheme.CUSTOM -> Color.parseColor("#0B1020")
-                KeyboardTheme.DEEP_DARK -> Color.parseColor("#000000")
-                KeyboardTheme.ONEUI_DARK -> Color.parseColor("#17191E")
-                else -> Color.parseColor("#E4ECF7")
-            }
-            win.setBackgroundDrawable(ColorDrawable(bgColor))
+            win.setBackgroundDrawable(ColorDrawable(themeSurfaceColor(theme)))
         }
+        applyExtractAreaStyling(theme)
     }
 
     override fun onThemeChanged(theme: KeyboardTheme) {
@@ -263,7 +424,9 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         cancelIdleSleep()
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         val savedTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        val isEn = ThemeColorPrefs.isEnglishAppLang(prefs)
         val soundOn = prefs.getBoolean("enable_sound", true)
+        keyboardView?.setAppLanguageEnglish(isEn)
         keyboardView?.setTheme(savedTheme)
         keyboardView?.reloadCustomBackgroundIfNeeded()
         if (savedTheme == KeyboardTheme.CUSTOM) {
@@ -300,9 +463,12 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         cancelIdleSleep()
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         val savedTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        val isEn = ThemeColorPrefs.isEnglishAppLang(prefs)
+        keyboardView?.setAppLanguageEnglish(isEn)
         keyboardView?.setTheme(savedTheme)
         keyboardView?.reloadCustomBackgroundIfNeeded()
         keyboardView?.resumeCustomBgAnimation()
+        updateNavigationBarAppearance(savedTheme)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {

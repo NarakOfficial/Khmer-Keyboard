@@ -289,19 +289,21 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var customTopTextColor: Int = Color.WHITE
     private var customBottomTextEnabled: Boolean = false
     private var customBottomTextColor: Int = Color.parseColor("#CBD5E1")
+    private var isEnglishAppLang: Boolean = false
     private val prefChangeListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "custom_top_text_enabled" ||
-            key == "custom_top_text_color" ||
-            key == "custom_bottom_text_enabled" ||
-            key == "custom_bottom_text_color" ||
+        if (key == null ||
+            key.startsWith("custom_top_text_") ||
+            key.startsWith("custom_bottom_text_") ||
             key == "keyboard_theme" ||
             key == "custom_bg_key_alpha" ||
-            key == "custom_bg_updated_at"
+            key == "custom_bg_updated_at" ||
+            key == "app_language"
         ) {
             post {
                 val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
                 val nextTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
-                loadTextColorPrefs()
+                loadAppLanguagePref()
+                loadTextColorPrefs(nextTheme)
                 setTheme(nextTheme)
                 reloadCustomBackgroundIfNeeded()
                 invalidate()
@@ -475,7 +477,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         super.onAttachedToWindow()
         context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(prefChangeListener)
-        loadTextColorPrefs()
+        loadAppLanguagePref()
+        loadTextColorPrefs(currentTheme)
         setTheme(currentTheme)
         if (currentTheme == KeyboardTheme.CUSTOM && visibility == View.VISIBLE) {
             resumeCustomBgAnimation()
@@ -500,12 +503,25 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
     }
 
-    private fun loadTextColorPrefs(): Boolean {
+    fun setAppLanguageEnglish(isEn: Boolean) {
+        if (isEnglishAppLang != isEn) {
+            isEnglishAppLang = isEn
+            invalidate()
+        }
+    }
+
+    private fun loadAppLanguagePref(): Boolean {
         val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        val topEn = prefs.getBoolean("custom_top_text_enabled", false)
-        val topCol = prefs.getInt("custom_top_text_color", Color.WHITE)
-        val botEn = prefs.getBoolean("custom_bottom_text_enabled", false)
-        val botCol = prefs.getInt("custom_bottom_text_color", Color.parseColor("#CBD5E1"))
+        val isEn = ThemeColorPrefs.isEnglishAppLang(prefs)
+        val changed = isEn != isEnglishAppLang
+        isEnglishAppLang = isEn
+        return changed
+    }
+
+    private fun loadTextColorPrefs(theme: KeyboardTheme = currentTheme): Boolean {
+        val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val (topEn, topCol) = ThemeColorPrefs.readTopColor(prefs, theme)
+        val (botEn, botCol) = ThemeColorPrefs.readBottomColor(prefs, theme)
         val changed = topEn != customTopTextEnabled ||
             topCol != customTopTextColor ||
             botEn != customBottomTextEnabled ||
@@ -523,7 +539,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         val alphaChanged = abs(savedAlpha - customBgKeyAlpha) > 0.005f
         customBgKeyAlpha = savedAlpha
 
-        val textColorChanged = loadTextColorPrefs()
+        val langChanged = loadAppLanguagePref()
+        val textColorChanged = loadTextColorPrefs(currentTheme)
 
         val nextZoom = prefs.getFloat("custom_bg_zoom", 1f).coerceIn(1f, 3.5f)
         val nextPanX = prefs.getFloat("custom_bg_pan_x", 0f).coerceIn(-1f, 1f)
@@ -535,7 +552,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         customBgPanX = nextPanX
         customBgPanY = nextPanY
 
-        if (textColorChanged || (alphaChanged && currentTheme == KeyboardTheme.CUSTOM)) {
+        if (langChanged || textColorChanged || (alphaChanged && currentTheme == KeyboardTheme.CUSTOM)) {
             setTheme(currentTheme)
         }
 
@@ -616,6 +633,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     fun setTheme(theme: KeyboardTheme) {
         currentTheme = theme
+        loadTextColorPrefs(theme)
         invalidatePreviewBgCache()
         if (theme != KeyboardTheme.CUSTOM) {
             topCharPaint.clearShadowLayer()
@@ -1791,7 +1809,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         if (mode == KeyboardMode.EMOJI && !emojiViewportRect.isEmpty) {
             if (emojiItemRects.isEmpty() && activeEmojiCatIndex == 0) {
                 val emptyY = emojiViewportRect.centerY() - (emptyHintPaint.descent() + emptyHintPaint.ascent()) / 2f
-                canvas.drawText("មិនទាន់មាន Emoji ប្រើថ្មីៗទេ", emojiViewportRect.centerX(), emptyY, emptyHintPaint)
+                val emptyText = if (isEnglishAppLang) "No recently used emojis yet" else "មិនទាន់មានរូបអារម្មណ៍ប្រើថ្មីៗទេ"
+                canvas.drawText(emptyText, emojiViewportRect.centerX(), emptyY, emptyHintPaint)
             } else {
                 canvas.save()
                 canvas.clipRect(emojiViewportRect)
@@ -1972,7 +1991,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             } else if (kr.key.role == KeyRole.SPACE_CENTER) {
                 if (spaceCursorMode) {
                     val y = kr.rect.centerY() - (enterTextPaint.descent() + enterTextPaint.ascent()) / 2f
-                    canvas.drawText("◀   Cursor   ▶", kr.rect.centerX(), y, enterTextPaint)
+                    val cursorLabel = if (isEnglishAppLang) "◀   Cursor   ▶" else "◀   ទស្សន៍ទ្រនិច   ▶"
+                    canvas.drawText(cursorLabel, kr.rect.centerX(), y, enterTextPaint)
                 } else {
                     val spaceLabel = if (isEnglishEffective()) "Space" else "ដកឃ្លា"
                     val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
@@ -2164,10 +2184,20 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
             KeyRole.SPACE_CENTER -> {
                 when (ps.dragState) {
-                    DragState.SWIPE_LANG -> showPreview(ps.keyRect, "ខ្មែរ ↔ EN", isAccent = true, glideDx = dx, glideDy = dy)
+                    DragState.SWIPE_LANG -> showPreview(
+                        ps.keyRect,
+                        if (isEnglishAppLang) "Khmer ↔ EN" else "ខ្មែរ ↔ អង់គ្លេស",
+                        isAccent = true,
+                        glideDx = dx,
+                        glideDy = dy
+                    )
                     DragState.FLICK_UP -> showPreview(
                         ps.keyRect,
-                        if (!isEnglishEffective() && zeroSpaceEnabled) "ZWSP" else "Space",
+                        if (!isEnglishEffective() && zeroSpaceEnabled) {
+                            if (isEnglishAppLang) "ZWSP" else "ចន្លោះតភ្ជាប់"
+                        } else {
+                            if (isEnglishAppLang) "Space" else "ដកឃ្លា"
+                        },
                         isAccent = true,
                         glideDx = dx,
                         glideDy = dy
@@ -2984,7 +3014,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
             val label = TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                text = themeOption.labelKm
+                text = themeOption.label(isEnglishAppLang)
                 textSize = 13.5f
                 setTextColor(
                     when {
@@ -3029,7 +3059,11 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         val pickBtn = TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            text = if (hasPhoto) "🖼 រូប/GIF" else "🖼 ដាក់រូប/GIF"
+            text = if (isEnglishAppLang) {
+                if (hasPhoto) "🖼 Photo / GIF" else "🖼 Add Photo / GIF"
+            } else {
+                if (hasPhoto) "🖼 ប្តូររូប / ចលនា" else "🖼 ដាក់រូប / ចលនា"
+            }
             textSize = 11.5f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -3053,7 +3087,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginStart = (5 * density).toInt() }
-                text = "កាត់"
+                text = if (isEnglishAppLang) "Crop" else "កាត់"
                 textSize = 11.5f
                 setTextColor(if (isDarkSurfaceTheme) Color.WHITE else Color.parseColor("#0F172A"))
                 setPadding((8 * density).toInt(), (7 * density).toInt(), (8 * density).toInt(), (7 * density).toInt())
@@ -3074,7 +3108,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginStart = (5 * density).toInt() }
-                text = "លុប"
+                text = if (isEnglishAppLang) "Delete" else "លុប"
                 textSize = 11.5f
                 setTextColor(Color.parseColor("#EF4444"))
                 setPadding((8 * density).toInt(), (7 * density).toInt(), (8 * density).toInt(), (7 * density).toInt())
@@ -3114,7 +3148,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         opacityHeader.addView(TextView(context).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            text = "កម្រិតថ្លាគ្រាប់ចុច"
+            text = if (isEnglishAppLang) "Key Opacity" else "កម្រិតថ្លាគ្រាប់ចុច"
             textSize = 11.5f
             setTextColor(if (isDarkSurfaceTheme) Color.parseColor("#CBD5E1") else Color.parseColor("#475569"))
         })
@@ -3152,7 +3186,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         // Unified Top/Bottom Key Text Color Picker Button (works for all Themes)
         container.addView(TextView(context).apply {
-            text = "🎨 ពណ៌តួអក្សរ (លើ / ក្រោម)"
+            text = if (isEnglishAppLang) "🎨 Key Text Color (Top / Bottom)" else "🎨 ពណ៌តួអក្សរ (លើ / ក្រោម)"
             textSize = 11.5f
             gravity = Gravity.CENTER
             setTextColor(if (isDarkSurfaceTheme) Color.WHITE else Color.parseColor("#0F172A"))
@@ -3272,18 +3306,19 @@ class FlickKeyboardView @JvmOverloads constructor(
                 .apply()
         }
 
+        val isEn = isEnglishAppLang
         fun tabLabel(id: String): String = when (id) {
-            "clipboard" -> "Clipboard"
-            "saved" -> "Saved"
-            "sound" -> "Sound"
-            else -> "Size"
+            "clipboard" -> if (isEn) "Clipboard" else "ក្តារតម្បៀត"
+            "saved" -> if (isEn) "Saved" else "រក្សាទុក"
+            "sound" -> if (isEn) "Sound" else "សំឡេង"
+            else -> if (isEn) "Size" else "ទំហំ"
         }
 
         fun toggleLabel(id: String): String = when (id) {
-            "sound" -> "Key Sound"
-            "vibration" -> "Vibration"
-            "autospell" -> "Auto-Spell EN"
-            else -> "Number Row"
+            "sound" -> if (isEn) "Key Sound" else "សំឡេងចុច"
+            "vibration" -> if (isEn) "Vibration" else "ញ័រពេលចុច"
+            "autospell" -> if (isEn) "Auto-Spell EN" else "កែអក្សរអង់គ្លេស"
+            else -> if (isEn) "Number Row" else "ជួរលេខ"
         }
 
         fun toggleState(id: String): Boolean = when (id) {
@@ -3449,7 +3484,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                 setTextColor(textMain)
             })
             pillRow.addView(TextView(context).apply {
-                text = if (isOn) "ON" else "OFF"
+                text = if (isEn) {
+                    if (isOn) "ON" else "OFF"
+                } else {
+                    if (isOn) "បើក" else "បិទ"
+                }
                 textSize = 10f
                 setTextColor(Color.WHITE)
                 setPadding((7 * density).toInt(), (2 * density).toInt(), (7 * density).toInt(), (2 * density).toInt())
@@ -3610,7 +3649,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
             if (isEditMode) {
                 bodyList.addView(TextView(context).apply {
-                    text = "Reorder Tabs (Left → Right)"
+                    text = if (isEn) "Reorder Tabs (Left → Right)" else "រៀបចំលំដាប់ផ្ទាំង (ឆ្វេង → ស្ដាំ)"
                     textSize = 11.5f
                     setTextColor(subText)
                     setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
@@ -3653,7 +3692,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
 
                 bodyList.addView(TextView(context).apply {
-                    text = "Quick Toggles (Reorder & Show/Hide)"
+                    text = if (isEn) "Quick Toggles (Reorder & Show/Hide)" else "ប៊ូតុងរហ័ស (រៀបចំ & បង្ហាញ/លាក់)"
                     textSize = 11.5f
                     setTextColor(subText)
                     setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
@@ -3681,7 +3720,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         alpha = if (visible) 1f else 0.55f
                     })
                     row.addView(makeReorderButton(
-                        if (visible) "Show" else "Hide",
+                        if (isEn) (if (visible) "Show" else "Hide") else (if (visible) "បង្ហាញ" else "លាក់"),
                         true,
                         if (visible) accentHex else "#94A3B8",
                         Color.WHITE
@@ -3708,7 +3747,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
 
                 bodyList.addView(TextView(context).apply {
-                    text = "Reset to Default"
+                    text = if (isEn) "Reset to Default" else "កំណត់ឡើងវិញតាមដើម"
                     textSize = 12f
                     gravity = Gravity.CENTER
                     setTextColor(Color.parseColor("#DC2626"))
@@ -3725,7 +3764,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                 })
             } else if (activeTabId == null) {
                 bodyList.addView(TextView(context).apply {
-                    text = "Tap Clipboard, Saved, Sound, or Size above.\nHold Spacebar & slide left/right to move cursor."
+                    text = if (isEn) {
+                        "Tap Clipboard, Saved, Sound, or Size above.\nHold Spacebar & slide left/right to move cursor."
+                    } else {
+                        "ចុចលើ ក្តារតម្បៀត រក្សាទុក សំឡេង ឬ ទំហំ ខាងលើ។\nសង្កត់ដកឃ្លាឱ្យជាប់ រួចអូសឆ្វេង/ស្ដាំ ដើម្បីផ្លាស់ទីទស្សន៍ទ្រនិច។"
+                    }
                     textSize = 11.5f
                     gravity = Gravity.CENTER
                     setTextColor(subText)
@@ -3738,7 +3781,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     setPadding((4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
                 }
                 tabHeader.addView(TextView(context).apply {
-                    text = "← Back"
+                    text = if (isEn) "← Back" else "← ត្រឡប់"
                     textSize = 11.5f
                     setTextColor(Color.parseColor(accentHex))
                     setPadding((6 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
@@ -3750,17 +3793,17 @@ class FlickKeyboardView @JvmOverloads constructor(
                 tabHeader.addView(TextView(context).apply {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     text = when (activeTabId) {
-                        "clipboard" -> "Saved Clipboard (${clipboardHistory.size})"
-                        "saved" -> "Saved Words (${listener?.getSavedWords()?.size ?: 0})"
-                        "sound" -> "Key Sound"
-                        else -> "Keyboard Size"
+                        "clipboard" -> if (isEn) "Saved Clipboard (${clipboardHistory.size})" else "ក្តារតម្បៀតបានរក្សាទុក (${clipboardHistory.size})"
+                        "saved" -> if (isEn) "Saved Words (${listener?.getSavedWords()?.size ?: 0})" else "ពាក្យបានរក្សាទុក (${listener?.getSavedWords()?.size ?: 0})"
+                        "sound" -> if (isEn) "Key Sound" else "សំឡេងចុច"
+                        else -> if (isEn) "Keyboard Size" else "ទំហំក្តារចុច"
                     }
                     textSize = 12f
                     setTextColor(subText)
                 })
                 if (activeTabId == "clipboard" && clipboardHistory.isNotEmpty()) {
                     tabHeader.addView(TextView(context).apply {
-                        text = "Clear All"
+                        text = if (isEn) "Clear All" else "សម្អាតទាំងអស់"
                         textSize = 11.5f
                         setTextColor(Color.parseColor("#DC2626"))
                         setPadding((6 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
@@ -3777,7 +3820,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                 "clipboard" -> {
                     if (clipboardHistory.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
-                            text = "No saved clipboard items yet.\nCopy text anywhere, then tap Clipboard to view."
+                            text = if (isEn) {
+                                "No saved clipboard items yet.\nCopy text anywhere, then tap Clipboard to view."
+                            } else {
+                                "មិនទាន់មានទិន្នន័យចម្លងទុកទេ។\nចម្លងអក្សរនៅកន្លែងណាមួយ រួចចុច ក្តារតម្បៀត ដើម្បីមើល។"
+                            }
                             textSize = 12.5f
                             gravity = Gravity.CENTER
                             setPadding((12 * density).toInt(), (28 * density).toInt(), (12 * density).toInt(), (16 * density).toInt())
@@ -3811,7 +3858,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 }
                             })
                             row.addView(TextView(context).apply {
-                                text = "Delete"
+                                text = if (isEn) "Delete" else "លុប"
                                 textSize = 11.5f
                                 setTextColor(Color.parseColor("#DC2626"))
                                 setPadding((10 * density).toInt(), (4 * density).toInt(), (2 * density).toInt(), (4 * density).toInt())
@@ -3829,14 +3876,18 @@ class FlickKeyboardView @JvmOverloads constructor(
                     val saved = listener?.getSavedWords().orEmpty()
                     if (saved.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
-                            text = "No saved words yet (Double-tap Space to save)"
+                            text = if (isEn) {
+                                "No saved words yet (Double-tap Space to save)"
+                            } else {
+                                "មិនទាន់មានពាក្យរក្សាទុកទេ (ចុចដកឃ្លា ២ដងដើម្បីរក្សាទុក)"
+                            }
                             textSize = 12.5f
                             setPadding((8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
                             setTextColor(subText)
                         })
                     } else {
                         bodyList.addView(TextView(context).apply {
-                            text = "Clear All Saved Words"
+                            text = if (isEn) "Clear All Saved Words" else "លុបពាក្យរក្សាទុកទាំងអស់"
                             textSize = 12.5f
                             setTextColor(Color.parseColor("#DC2626"))
                             setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
@@ -3858,7 +3909,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 setTextColor(textMain)
                             })
                             row.addView(TextView(context).apply {
-                                text = "Delete"
+                                text = if (isEn) "Delete" else "លុប"
                                 textSize = 12.5f
                                 setTextColor(Color.parseColor("#DC2626"))
                                 setPadding((10 * density).toInt(), 0, 0, 0)
@@ -3919,7 +3970,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 }
                                 titleRow.addView(TextView(context).apply {
                                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                                    text = prof.labelKm
+                                    text = prof.label(isEn)
                                     textSize = 11.5f
                                     maxLines = 1
                                     ellipsize = TextUtils.TruncateAt.END
@@ -3934,7 +3985,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 }
                                 card.addView(titleRow)
                                 card.addView(TextView(context).apply {
-                                    text = prof.descKm
+                                    text = prof.desc(isEn)
                                     textSize = 9.5f
                                     maxLines = 1
                                     ellipsize = TextUtils.TruncateAt.END
@@ -3948,7 +3999,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
 
                     addSliderControl(
-                        "Key Volume",
+                        if (isEn) "Key Volume" else "កម្រិតសំឡេង",
                         "${(soundVolume * 100).toInt()}%",
                         80,
                         ((soundVolume - 0.2f) * 100f).toInt(),
@@ -3961,7 +4012,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
 
                     addSliderControl(
-                        "Vibration Strength",
+                        if (isEn) "Vibration Strength" else "កម្លាំងញ័រ",
                         "${(vibrationStrength * 100).toInt()}%",
                         85,
                         ((vibrationStrength - 0.15f) * 100f).toInt(),
@@ -3979,7 +4030,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
                 else -> {
                     addSliderControl(
-                        "Keyboard Height",
+                        if (isEn) "Keyboard Height" else "កម្ពស់ក្តារចុច",
                         "${(keyHeightScale * 100).toInt()}%",
                         43,
                         ((keyHeightScale - 0.82f) * 100f).toInt()
@@ -3991,7 +4042,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
 
                     addSliderControl(
-                        "Corner Radius",
+                        if (isEn) "Corner Radius" else "ភាពមូលជ្រុងគ្រាប់ចុច",
                         "${keyCornerRadiusDp.toInt()}dp",
                         18,
                         (keyCornerRadiusDp - 2f).toInt()
@@ -4003,7 +4054,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
 
                     addSliderControl(
-                        "Key Text Size",
+                        if (isEn) "Key Text Size" else "ទំហំតួអក្សរ",
                         "${(keyTextScale * 100).toInt()}%",
                         54,
                         ((keyTextScale - 0.78f) * 100f).toInt()

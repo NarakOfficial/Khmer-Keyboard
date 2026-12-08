@@ -32,6 +32,7 @@
                 android:orientation="vertical">
 
                 <TextView
+                    android:id="@+id/tvSetupTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/setup_title"
@@ -40,6 +41,7 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/tvSetupSubtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
@@ -60,6 +62,63 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- App Language Selector Card -->
+        <LinearLayout
+            android:id="@+id/cardLanguageSelector"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card_oneui"
+            android:elevation="2dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
+
+            <TextView
+                android:id="@+id/tvLanguageLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="ភាសាប្រើប្រាស់"
+                android:textColor="@color/text_primary"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/layoutLanguageToggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:padding="3dp">
+
+                <TextView
+                    android:id="@+id/btnLangKm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:text="ភាសាខ្មែរ"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnLangEn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginStart="4dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:text="English"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- TOP Test Typing Card -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -77,6 +136,7 @@
                 android:orientation="horizontal">
 
                 <TextView
+                    android:id="@+id/tvTestSectionTitle"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -167,10 +227,11 @@
                 android:orientation="horizontal">
 
                 <TextView
+                    android:id="@+id/tvThemeSectionTitle"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="រចនាបថក្តារចុច (Theme Selection)"
+                    android:text="រចនាបថក្តារចុច"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -226,7 +287,7 @@
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
-                    android:text="Deep Dark"
+                    android:text="ខ្មៅដិត"
                     android:textSize="11.5sp"
                     android:textStyle="bold" />
 
@@ -262,7 +323,7 @@
                         android:layout_height="36dp"
                         android:layout_marginEnd="10dp"
                         android:background="#E2E8F0"
-                        android:contentDescription="Custom Background"
+                        android:contentDescription="Background"
                         android:scaleType="centerCrop" />
 
                     <TextView
@@ -273,7 +334,7 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center"
-                        android:text="រូបភាព / GIF"
+                        android:text="រូបភាព / រូបចលនា"
                         android:textColor="#FFFFFF"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -317,6 +378,7 @@
                     android:orientation="horizontal">
 
                     <TextView
+                        android:id="@+id/tvCustomOpacityLabel"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
@@ -356,6 +418,7 @@
                 android:paddingVertical="10dp">
 
                 <TextView
+                    android:id="@+id/tvTextColorPickerLabel"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
@@ -385,11 +448,11 @@
             android:orientation="horizontal"
             android:weightSum="2">
 
-            <!-- Card 1: បញ្ចូលក្តារចុច / INSTALL KEYBOARD -->
+            <!-- Card 1 -->
             <LinearLayout
                 android:id="@+id/cardInstallKeyboard"
                 android:layout_width="0dp"
-                android:layout_height="148dp"
+                android:layout_height="136dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_card_oneui"
@@ -401,36 +464,28 @@
                 android:padding="12dp">
 
                 <ImageView
-                    android:layout_width="54dp"
-                    android:layout_height="54dp"
-                    android:contentDescription="@string/card_install_en"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:contentDescription="@string/card_install_label"
                     android:src="@drawable/ic_install_keyboard" />
 
                 <TextView
+                    android:id="@+id/tvCardInstall"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:gravity="center"
-                    android:text="@string/card_install_km"
+                    android:text="@string/card_install_label"
                     android:textColor="@color/text_primary"
-                    android:textSize="15.5sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:gravity="center"
-                    android:text="@string/card_install_en"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
             </LinearLayout>
 
-            <!-- Card 2: ដាក់ប្រើប្រាស់ / ACTIVATE KEYBOARD -->
+            <!-- Card 2 -->
             <LinearLayout
                 android:id="@+id/cardActivateKeyboard"
                 android:layout_width="0dp"
-                android:layout_height="148dp"
+                android:layout_height="136dp"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_card_oneui"
@@ -442,29 +497,21 @@
                 android:padding="12dp">
 
                 <ImageView
-                    android:layout_width="54dp"
-                    android:layout_height="54dp"
-                    android:contentDescription="@string/card_activate_en"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:contentDescription="@string/card_activate_label"
                     android:src="@drawable/ic_activate_keyboard" />
 
                 <TextView
+                    android:id="@+id/tvCardActivate"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:gravity="center"
-                    android:text="@string/card_activate_km"
+                    android:text="@string/card_activate_label"
                     android:textColor="@color/text_primary"
-                    android:textSize="15.5sp"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:gravity="center"
-                    android:text="@string/card_activate_en"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -472,7 +519,7 @@
         <LinearLayout
             android:id="@+id/cardUserGuide"
             android:layout_width="match_parent"
-            android:layout_height="136dp"
+            android:layout_height="124dp"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_card_oneui"
             android:clickable="true"
@@ -483,29 +530,21 @@
             android:padding="14dp">
 
             <ImageView
-                android:layout_width="54dp"
-                android:layout_height="54dp"
-                android:contentDescription="@string/card_guide_en"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:contentDescription="@string/card_guide_label"
                 android:src="@drawable/ic_user_guide" />
 
             <TextView
+                android:id="@+id/tvCardGuide"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:gravity="center"
-                android:text="@string/card_guide_km"
+                android:text="@string/card_guide_label"
                 android:textColor="@color/text_primary"
-                android:textSize="16sp"
+                android:textSize="15.5sp"
                 android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:gravity="center"
-                android:text="@string/card_guide_en"
-                android:textColor="@color/text_secondary"
-                android:textSize="11.5sp" />
         </LinearLayout>
 
         <TextView
