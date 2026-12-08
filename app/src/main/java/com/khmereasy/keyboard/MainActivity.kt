@@ -411,7 +411,7 @@ class MainActivity : AppCompatActivity() {
         tvCardInstall.text = if (isEn) "1. Enable Keyboard" else "១. បញ្ចូលក្តារចុច"
         tvCardActivate.text = if (isEn) "2. Select Keyboard" else "២. ដំណើរការក្តារចុច"
         tvCardGuide.text = if (isEn) "3. User Guide" else "៣. របៀបប្រើប្រាស់"
-        tvCreatorCredit.text = if (isEn) "Created by Sothea" else "បង្កើតដោយ សុធា"
+        tvCreatorCredit.text = if (isEn) "Created by Chhoun Narak" else "អ្នកបង្កើត៖ ឈួន ណារ៉ាក់"
     }
 
     private fun selectTheme(theme: KeyboardTheme) {
