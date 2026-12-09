@@ -1802,9 +1802,9 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(
                 if (isEn) {
-                    "Khmer Easy Keyboard v1.4.3 Guide"
+                    "Khmer Easy Keyboard v1.5.0 Guide"
                 } else {
-                    "របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.4.3"
+                    "របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.5.0"
                 }
             )
             .setMessage(guide)

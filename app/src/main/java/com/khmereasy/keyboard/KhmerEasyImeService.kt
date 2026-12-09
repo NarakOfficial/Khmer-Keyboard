@@ -12,6 +12,7 @@ import android.graphics.Path
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -21,6 +22,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.Window
+import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -51,6 +53,10 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     private var floatWidthDp: Float = 308f
     private var floatHeightDp: Float = 268f
     private var isActivelyDraggingOrResizing: Boolean = false
+    private var dragDownRawX: Float = 0f
+    private var dragDownRawY: Float = 0f
+    private var dragStartX: Float = 0f
+    private var dragStartY: Float = 0f
 
     private val oneUiInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
 
@@ -194,8 +200,8 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
         val density = resources.displayMetrics.density
         val edgePadPx = (3f * density).roundToInt()
-        val dragTabW = (72f * density).roundToInt()
-        val dragTabH = (24f * density).roundToInt()
+        val dragTabW = (92f * density).roundToInt()
+        val dragTabH = (28f * density).roundToInt()
         val cornerHitPx = (28f * density).roundToInt()
 
         val kbView = FlickKeyboardView(this).apply {
@@ -219,6 +225,15 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         keyboardView = kbView
 
         val root = object : FrameLayout(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val effectiveHSpec = if (isFloatingMode && MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.AT_MOST) {
+                    MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightMeasureSpec), MeasureSpec.EXACTLY)
+                } else {
+                    heightMeasureSpec
+                }
+                super.onMeasure(widthMeasureSpec, effectiveHSpec)
+            }
+
             override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                 super.onSizeChanged(w, h, oldw, oldh)
                 if (isFloatingMode && !isActivelyDraggingOrResizing && w > 0 && h > 0) {
@@ -228,6 +243,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }.apply {
             clipChildren = false
             clipToPadding = false
+            setBackgroundColor(Color.TRANSPARENT)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 if (isFloatingMode) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
@@ -359,10 +375,14 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
                 }
             }
 
-            val currentTheme = KeyboardTheme.fromId(
-                getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE).getString("keyboard_theme", null)
-            )
-            applyExtractAreaStyling(currentTheme)
+            if (isFloatingMode) {
+                applyFloatingWindowTransparency()
+            } else {
+                val currentTheme = KeyboardTheme.fromId(
+                    getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE).getString("keyboard_theme", null)
+                )
+                applyExtractAreaStyling(currentTheme)
+            }
             windowInsets
         }
         ViewCompat.requestApplyInsets(root)
@@ -392,7 +412,67 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }
     }
 
+    private fun applyFloatingWindowTransparency() {
+        val win = window?.window ?: return
+        win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        win.decorView.setBackgroundColor(Color.TRANSPARENT)
+        win.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            win.isNavigationBarContrastEnforced = false
+        }
+        win.findViewById<View>(android.R.id.content)?.setBackgroundColor(Color.TRANSPARENT)
+
+        val inputArea = win.findViewById<ViewGroup>(android.R.id.inputArea)
+        if (inputArea != null) {
+            inputArea.setBackgroundColor(Color.TRANSPARENT)
+            inputArea.clipChildren = false
+            inputArea.clipToPadding = false
+            clearHorizontalMarginsAndPadding(inputArea)
+            val lp = inputArea.layoutParams
+            if (lp != null && lp.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+                if (lp is android.widget.LinearLayout.LayoutParams) {
+                    lp.weight = 1f
+                }
+                inputArea.layoutParams = lp
+            }
+            val parent = inputArea.parent as? ViewGroup
+            if (parent != null && parent != win.decorView) {
+                parent.setBackgroundColor(Color.TRANSPARENT)
+                parent.clipChildren = false
+                parent.clipToPadding = false
+            }
+        }
+
+        val extractArea = win.findViewById<View>(android.R.id.extractArea)
+        extractArea?.setBackgroundColor(Color.TRANSPARENT)
+        (extractArea?.parent as? ViewGroup)?.let { fsParent ->
+            if (fsParent != win.decorView) {
+                fsParent.setBackgroundColor(Color.TRANSPARENT)
+            }
+        }
+        rootContainer?.setBackgroundColor(Color.TRANSPARENT)
+    }
+
+    private fun restoreDockedInputAreaLayout() {
+        val win = window?.window ?: return
+        val inputArea = win.findViewById<ViewGroup>(android.R.id.inputArea) ?: return
+        val lp = inputArea.layoutParams
+        if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            if (lp is android.widget.LinearLayout.LayoutParams) {
+                lp.weight = 0f
+            }
+            inputArea.layoutParams = lp
+        }
+    }
+
     private fun applyExtractAreaStyling(theme: KeyboardTheme) {
+        if (isFloatingMode) {
+            applyFloatingWindowTransparency()
+            return
+        }
         val win = window?.window ?: return
         val bgColor = themeSurfaceColor(theme)
         val density = resources.displayMetrics.density
@@ -506,8 +586,9 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val theme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
         if (isFloatingMode) {
             win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            applyFloatingWindowTransparency()
         } else {
+            restoreDockedInputAreaLayout()
             win.setLayout(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 if (isFullscreen) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
@@ -521,19 +602,23 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         super.onComputeInsets(outInsets)
         if (!isFloatingMode) return
         val root = rootContainer
-        val totalH = root?.height?.takeIf { it > 0 }
-            ?: window?.window?.decorView?.height?.takeIf { it > 0 }
-            ?: resources.displayMetrics.heightPixels
+        val totalH = if (root != null) {
+            effectiveFloatingBoundsHeight(root)
+        } else {
+            window?.window?.decorView?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        }
         outInsets.contentTopInsets = totalH
         outInsets.visibleTopInsets = totalH
         outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
         val card = floatingCard
         if (card != null && card.width > 0 && card.height > 0) {
-            val margin = (8f * resources.displayMetrics.density).toInt()
-            val l = (card.x.toInt() - margin).coerceAtLeast(0)
-            val t = (card.y.toInt() - margin).coerceAtLeast(0)
-            val r = card.x.toInt() + card.width + margin
-            val b = card.y.toInt() + card.height + margin
+            val margin = (10f * resources.displayMetrics.density).toInt()
+            val loc = IntArray(2)
+            card.getLocationInWindow(loc)
+            val l = (loc[0] - margin).coerceAtLeast(0)
+            val t = (loc[1] - margin).coerceAtLeast(0)
+            val r = loc[0] + card.width + margin
+            val b = loc[1] + card.height + margin
             outInsets.touchableRegion.set(l, t, r, b)
         } else {
             outInsets.touchableRegion.setEmpty()
@@ -583,7 +668,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         window?.window?.let { win ->
             if (isFloatingMode) {
                 WindowCompat.setDecorFitsSystemWindows(win, false)
-                win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                applyFloatingWindowTransparency()
             } else {
                 WindowCompat.setDecorFitsSystemWindows(win, true)
                 WindowCompat.getInsetsController(win, win.decorView).isAppearanceLightNavigationBars =
@@ -596,6 +681,18 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }
     }
 
+    private fun effectiveFloatingBoundsWidth(root: View): Int = maxOf(
+        root.width,
+        window?.window?.decorView?.width ?: 0,
+        resources.displayMetrics.widthPixels
+    )
+
+    private fun effectiveFloatingBoundsHeight(root: View): Int = maxOf(
+        root.height,
+        window?.window?.decorView?.height ?: 0,
+        resources.displayMetrics.heightPixels
+    )
+
     private fun clampAndApplyFloatingLayout(animate: Boolean) {
         val root = rootContainer ?: return
         val card = floatingCard ?: return
@@ -604,10 +701,10 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
         val density = resources.displayMetrics.density
         val edgePadPx = (3f * density).roundToInt()
-        val dragTabH = (24f * density).roundToInt()
+        val dragTabH = (28f * density).roundToInt()
 
-        val rootW = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-        val rootH = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val rootW = effectiveFloatingBoundsWidth(root)
+        val rootH = effectiveFloatingBoundsHeight(root)
 
         val minCardX = lastLeftInset + 4f * density
         val maxCardRight = (rootW - lastRightInset - 4f * density).coerceAtLeast(minCardX + 240f * density)
@@ -665,6 +762,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         if (animate) {
             playOneUiEnterAnimation(floating = true)
         }
+        card.requestLayout()
         root.requestLayout()
     }
 
@@ -692,10 +790,12 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
             window?.window?.let { win ->
                 win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             }
+            applyFloatingWindowTransparency()
             updateNavigationBarAppearance(theme)
             clampAndApplyFloatingLayout(animate = animateOneUi)
         } else {
             floatingCard?.animate()?.cancel()
+            restoreDockedInputAreaLayout()
             root?.layoutParams = root?.layoutParams?.apply {
                 width = ViewGroup.LayoutParams.MATCH_PARENT
                 height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -770,64 +870,90 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }
     }
 
+    private fun beginFloatingDrag(rawX: Float, rawY: Float) {
+        val card = floatingCard ?: return
+        if (!isFloatingMode) return
+        isActivelyDraggingOrResizing = true
+        dragDownRawX = rawX
+        dragDownRawY = rawY
+        dragStartX = card.x
+        dragStartY = card.y
+        card.animate().cancel()
+        card.animate()
+            .scaleX(1.02f)
+            .scaleY(1.02f)
+            .setDuration(140L)
+            .setInterpolator(oneUiInterpolator)
+            .start()
+    }
+
+    private fun moveFloatingDrag(rawX: Float, rawY: Float) {
+        val card = floatingCard ?: return
+        val root = rootContainer ?: return
+        if (!isFloatingMode) return
+        val density = resources.displayMetrics.density
+        val rootW = effectiveFloatingBoundsWidth(root)
+        val rootH = effectiveFloatingBoundsHeight(root)
+        val cardW = card.width.takeIf { it > 0 } ?: ((floatWidthDp + 6f) * density).roundToInt()
+        val cardH = card.height.takeIf { it > 0 } ?: ((floatHeightDp + 31f) * density).roundToInt()
+        val minX = lastLeftInset + 4f * density
+        val maxX = (rootW - lastRightInset - 4f * density - cardW).coerceAtLeast(minX)
+        val minY = lastTopInset + 8f * density
+        val maxY = (rootH - lastBottomInset - 6f * density - cardH).coerceAtLeast(minY)
+        val nx = (dragStartX + (rawX - dragDownRawX)).coerceIn(minX, maxX)
+        val ny = (dragStartY + (rawY - dragDownRawY)).coerceIn(minY, maxY)
+        card.x = nx
+        card.y = ny
+        floatXDp = nx / density
+        floatYDp = ny / density
+    }
+
+    private fun endFloatingDrag() {
+        val card = floatingCard ?: return
+        val root = rootContainer
+        isActivelyDraggingOrResizing = false
+        card.animate().cancel()
+        card.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(180L)
+            .setInterpolator(oneUiInterpolator)
+            .start()
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putFloat("floating_x_dp", floatXDp)
+            .putFloat("floating_y_dp", floatYDp)
+            .apply()
+        card.requestLayout()
+        root?.requestLayout()
+    }
+
+    override fun onFloatingBarDragStart(rawX: Float, rawY: Float) {
+        beginFloatingDrag(rawX, rawY)
+    }
+
+    override fun onFloatingBarDragMove(rawX: Float, rawY: Float) {
+        moveFloatingDrag(rawX, rawY)
+    }
+
+    override fun onFloatingBarDragEnd() {
+        endFloatingDrag()
+    }
+
     private fun attachDragTouchListener(handle: View) {
-        var downRawX = 0f
-        var downRawY = 0f
-        var startX = 0f
-        var startY = 0f
-
         handle.setOnTouchListener { _, ev ->
-            val card = floatingCard ?: return@setOnTouchListener false
-            val root = rootContainer ?: return@setOnTouchListener false
-            if (!isFloatingMode) return@setOnTouchListener false
-            val density = resources.displayMetrics.density
-
+            if (!isFloatingMode || floatingCard == null || rootContainer == null) return@setOnTouchListener false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    isActivelyDraggingOrResizing = true
-                    downRawX = ev.rawX
-                    downRawY = ev.rawY
-                    startX = card.x
-                    startY = card.y
-                    card.animate().cancel()
-                    card.animate()
-                        .scaleX(1.02f)
-                        .scaleY(1.02f)
-                        .setDuration(140L)
-                        .setInterpolator(oneUiInterpolator)
-                        .start()
+                    beginFloatingDrag(ev.rawX, ev.rawY)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val rootW = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-                    val rootH = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-                    val minX = lastLeftInset + 4f * density
-                    val maxX = (rootW - lastRightInset - 4f * density - card.width).coerceAtLeast(minX)
-                    val minY = lastTopInset + 8f * density
-                    val maxY = (rootH - lastBottomInset - 6f * density - card.height).coerceAtLeast(minY)
-                    val nx = (startX + (ev.rawX - downRawX)).coerceIn(minX, maxX)
-                    val ny = (startY + (ev.rawY - downRawY)).coerceIn(minY, maxY)
-                    card.x = nx
-                    card.y = ny
-                    floatXDp = nx / density
-                    floatYDp = ny / density
+                    moveFloatingDrag(ev.rawX, ev.rawY)
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    isActivelyDraggingOrResizing = false
-                    card.animate().cancel()
-                    card.animate()
-                        .scaleX(1f)
-                        .scaleY(1f)
-                        .setDuration(180L)
-                        .setInterpolator(oneUiInterpolator)
-                        .start()
-                    val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-                    prefs.edit()
-                        .putFloat("floating_x_dp", floatXDp)
-                        .putFloat("floating_y_dp", floatYDp)
-                        .apply()
-                    root.requestLayout()
+                    endFloatingDrag()
                     true
                 }
                 else -> false
@@ -879,8 +1005,8 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val rootW = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-                    val rootH = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+                    val rootW = effectiveFloatingBoundsWidth(root)
+                    val rootH = effectiveFloatingBoundsHeight(root)
                     val minCardX = lastLeftInset + 4f * density
                     val maxCardRight = rootW - lastRightInset - 4f * density
                     val minCardY = lastTopInset + 8f * density
@@ -955,6 +1081,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
                         .putFloat("floating_width_dp", floatWidthDp)
                         .putFloat("floating_height_dp", floatHeightDp)
                         .apply()
+                    card.requestLayout()
                     root.requestLayout()
                     true
                 }
@@ -1138,6 +1265,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         keyboardView?.resumeCustomBgAnimation()
         updateNavigationBarAppearance(savedTheme)
         if (isFloatingMode) {
+            applyFloatingWindowTransparency()
             floatingCard?.let { card ->
                 card.animate().cancel()
                 card.alpha = 0.74f

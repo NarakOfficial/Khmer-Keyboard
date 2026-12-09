@@ -27,6 +27,7 @@ import android.media.SoundPool
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -86,6 +87,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun getKeyboardStyleMode(): KeyboardStyleMode
         fun onKeyboardStyleModeChanged(style: KeyboardStyleMode)
         fun onResetFloatingBounds()
+        fun onFloatingBarDragStart(rawX: Float, rawY: Float)
+        fun onFloatingBarDragMove(rawX: Float, rawY: Float)
+        fun onFloatingBarDragEnd()
     }
 
     var listener: OnKeyboardActionListener? = null
@@ -183,6 +187,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var emojiTouchLastY = 0f
     private var pressedEmojiIndex = -1
     private val supportedEmojiCache = HashMap<Int, List<String>>()
+    private var floatingBarDragTracking = false
 
     private data class PointerState(
         val pointerId: Int,
@@ -287,6 +292,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var releaseAnimator: ValueAnimator? = null
     private var themePopup: PopupWindow? = null
     private var settingsPopup: PopupWindow? = null
+    private var settingsPopupDismissedAtMs: Long = 0L
 
     private var isDarkSurfaceTheme: Boolean = false
     private var accentPrimaryColor: Int = Color.parseColor("#1A73E8")
@@ -398,6 +404,8 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val smileArcRect = RectF()
     private val tempShadowRect = RectF()
     private val shiftArrowPath = Path()
+    private val gearPath = Path()
+    private val enterIconPath = Path()
 
     private fun isEnglishEffective(): Boolean =
         mode == KeyboardMode.ENGLISH ||
@@ -1851,6 +1859,72 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
     }
 
+    private fun drawOneUiSettingsGearIcon(canvas: Canvas, rect: RectF, tintColor: Int) {
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val rOuter = (minOf(rect.width(), rect.height()) * 0.31f).coerceIn(7.0f * density, 10.2f * density)
+        val rInner = rOuter * 0.72f
+        val rFlank = rOuter * 0.87f
+        val rValley = rInner * 0.96f
+        val rHole = rOuter * 0.285f
+
+        fun px(deg: Float, rad: Float): Float = cx + rad * cos(Math.toRadians(deg.toDouble())).toFloat()
+        fun py(deg: Float, rad: Float): Float = cy + rad * sin(Math.toRadians(deg.toDouble())).toFloat()
+
+        gearPath.reset()
+        gearPath.fillType = Path.FillType.EVEN_ODD
+        for (i in 0 until 6) {
+            val base = -90f + i * 60f
+            val p0x = px(base - 23f, rInner)
+            val p0y = py(base - 23f, rInner)
+            if (i == 0) {
+                gearPath.moveTo(p0x, p0y)
+            } else {
+                gearPath.quadTo(px(base - 30f, rValley), py(base - 30f, rValley), p0x, p0y)
+            }
+            gearPath.quadTo(px(base - 17f, rInner), py(base - 17f, rInner), px(base - 13.5f, rFlank), py(base - 13.5f, rFlank))
+            gearPath.quadTo(px(base - 10.5f, rOuter), py(base - 10.5f, rOuter), px(base - 6.5f, rOuter), py(base - 6.5f, rOuter))
+            gearPath.lineTo(px(base + 6.5f, rOuter), py(base + 6.5f, rOuter))
+            gearPath.quadTo(px(base + 10.5f, rOuter), py(base + 10.5f, rOuter), px(base + 13.5f, rFlank), py(base + 13.5f, rFlank))
+            gearPath.quadTo(px(base + 17f, rInner), py(base + 17f, rInner), px(base + 23f, rInner), py(base + 23f, rInner))
+        }
+        gearPath.quadTo(px(-120f, rValley), py(-120f, rValley), px(-113f, rInner), py(-113f, rInner))
+        gearPath.close()
+        gearPath.addCircle(cx, cy, rHole, Path.Direction.CW)
+
+        iconFillPaint.color = tintColor
+        canvas.drawPath(gearPath, iconFillPaint)
+    }
+
+    private fun drawOneUiEnterIcon(canvas: Canvas, rect: RectF, tintColor: Int) {
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val iw = (minOf(rect.width(), rect.height()) * 0.42f).coerceIn(13f * density, 18.5f * density)
+        val ih = iw * 0.68f
+        val rightX = cx + iw * 0.44f
+        val leftX = cx - iw * 0.46f
+        val topY = cy - ih * 0.42f
+        val arrowY = cy + ih * 0.10f
+        val bendR = (iw * 0.22f).coerceAtMost((arrowY - topY).coerceAtLeast(1f))
+        val headX = iw * 0.27f
+        val headY = ih * 0.35f
+
+        enterIconPath.reset()
+        enterIconPath.moveTo(rightX, topY)
+        enterIconPath.lineTo(rightX, arrowY - bendR)
+        enterIconPath.quadTo(rightX, arrowY, rightX - bendR, arrowY)
+        enterIconPath.lineTo(leftX, arrowY)
+        enterIconPath.moveTo(leftX + headX, arrowY - headY)
+        enterIconPath.lineTo(leftX, arrowY)
+        enterIconPath.lineTo(leftX + headX, arrowY + headY)
+
+        val savedStrokeW = iconStrokePaint.strokeWidth
+        iconStrokePaint.color = tintColor
+        iconStrokePaint.strokeWidth = 2.0f * density
+        canvas.drawPath(enterIconPath, iconStrokePaint)
+        iconStrokePaint.strokeWidth = savedStrokeW
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val topInset = paddingTop.toFloat()
@@ -1907,13 +1981,19 @@ class FlickKeyboardView @JvmOverloads constructor(
         canvas.drawRect(0f, topInset, width.toFloat(), topInset + suggestionBarHeightPx, toolbarPaint)
 
         val radiusPx = cornerRadiusPx
+        val isSettingsOpen = settingsPopup?.isShowing == true
         val settingsBtnRadius = minOf(radiusPx, 10f * density)
-        canvas.drawRoundRect(settingsBtnRect, settingsBtnRadius, settingsBtnRadius, actionKeyPaint)
-        if (isCustomTheme) {
+        canvas.drawRoundRect(
+            settingsBtnRect,
+            settingsBtnRadius,
+            settingsBtnRadius,
+            if (isSettingsOpen) enterKeyPaint else actionKeyPaint
+        )
+        if (isCustomTheme && !isSettingsOpen) {
             canvas.drawRoundRect(settingsBtnRect, settingsBtnRadius, settingsBtnRadius, customKeyBorderPaint)
         }
-        val settingsY = settingsBtnRect.centerY() - (suggestionPaint.descent() + suggestionPaint.ascent()) / 2f
-        canvas.drawText("⚙", settingsBtnRect.centerX(), settingsY, suggestionPaint)
+        val settingsTint = if (isSettingsOpen) enterTextPaint.color else suggestionPaint.color
+        drawOneUiSettingsGearIcon(canvas, settingsBtnRect, settingsTint)
 
         sugTextPaint.textSize = suggestionPaint.textSize
         sugTextPaint.color = suggestionPaint.color
@@ -2095,6 +2175,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             } else if (kr.key.role == KeyRole.SHIFT) {
                 val shiftTint = if (standardShift != ShiftState.OFF) Color.parseColor("#3B82F6") else topCharPaint.color
                 drawShiftArrowIcon(canvas, kr.rect, shiftTint, standardShift == ShiftState.CAPS)
+            } else if (kr.key.role == KeyRole.ENTER) {
+                drawOneUiEnterIcon(canvas, kr.rect, topCharPaint.color)
             } else if (isBlueActiveKey) {
                 val y = kr.rect.centerY() - (enterTextPaint.descent() + enterTextPaint.ascent()) / 2f
                 canvas.drawText(kr.key.top, kr.rect.centerX(), y, enterTextPaint)
@@ -2191,6 +2273,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         spaceCursorPointerId = -1
         spaceCursorAccDx = 0f
         twoFingerTrackActive = false
+        floatingBarDragTracking = false
     }
 
     private fun resetTwoFingerState() {
@@ -2560,6 +2643,20 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (floatingBarDragTracking) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    listener?.onFloatingBarDragMove(event.rawX, event.rawY)
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    floatingBarDragTracking = false
+                    listener?.onFloatingBarDragEnd()
+                    return true
+                }
+                else -> return true
+            }
+        }
         if (emojiTouchTracking) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
@@ -2690,13 +2787,29 @@ class FlickKeyboardView @JvmOverloads constructor(
                 val y = event.y
                 if (settingsBtnRect.contains(x, y)) {
                     triggerKeyFeedback(null)
-                    showSettingsPopup()
+                    val popupShowing = settingsPopup?.isShowing == true
+                    val justDismissedByThisTap = (event.eventTime - settingsPopupDismissedAtMs) in -50L..220L
+                    if (popupShowing) {
+                        settingsPopup?.dismiss()
+                        settingsPopup = null
+                        invalidate()
+                    } else if (justDismissedByThisTap) {
+                        settingsPopup = null
+                        invalidate()
+                    } else {
+                        showSettingsPopup()
+                    }
                     return true
                 }
                 val sug = suggestionRects.firstOrNull { it.second.contains(x, y) }
                 if (sug != null) {
                     triggerKeyFeedback(null)
                     listener?.onApplySuggestion(sug.first)
+                    return true
+                }
+                if (isFloatingMode && y < paddingTop + suggestionBarHeightPx) {
+                    floatingBarDragTracking = true
+                    listener?.onFloatingBarDragStart(event.rawX, event.rawY)
                     return true
                 }
 
@@ -3567,19 +3680,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                 marginStart = (3 * density).toInt()
             }
         }
-        val closeBtn = TextView(context).apply {
-            text = "✕"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (32 * density).toInt()).apply {
-                marginStart = (3 * density).toInt()
-            }
-            setTextColor(textMain)
-            setOnClickListener { settingsPopup?.dismiss() }
-        }
         topBar.addView(tabBar)
         topBar.addView(editBtn)
-        topBar.addView(closeBtn)
 
         val bodyContainer = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -4244,18 +4346,26 @@ class FlickKeyboardView @JvmOverloads constructor(
             isTouchable = true
             isOutsideTouchable = true
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setOnDismissListener {
+                settingsPopupDismissedAtMs = SystemClock.uptimeMillis()
+                if (settingsPopup === this) {
+                    settingsPopup = null
+                }
+                invalidate()
+            }
         }
         val loc = IntArray(2)
         getLocationInWindow(loc)
         val screenW = resources.displayMetrics.widthPixels
         val popupX = (loc[0] + paddingLeft + (width - paddingLeft - paddingRight - popupW) / 2)
             .coerceIn(4, (screenW - popupW - 4).coerceAtLeast(4))
+        settingsPopup = popup
         popup.showAtLocation(
             this,
             Gravity.NO_GRAVITY,
             popupX,
             (loc[1] + paddingTop + suggestionBarHeightPx + 3f * density).toInt()
         )
-        settingsPopup = popup
+        invalidate()
     }
 }
