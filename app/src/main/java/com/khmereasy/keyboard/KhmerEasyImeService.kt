@@ -4,33 +4,64 @@ import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.Window
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
+import kotlin.math.roundToInt
 
 class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardActionListener {
 
+    private var rootContainer: FrameLayout? = null
+    private var floatingCard: FrameLayout? = null
+    private var kbShell: FrameLayout? = null
     private var keyboardView: FlickKeyboardView? = null
+    private var dragHandleView: FloatingDragHandleView? = null
+    private var sizeBadgeView: TextView? = null
+    private val cornerHandles = mutableListOf<FloatingCornerHandleView>()
+
+    private var keyboardStyleMode: KeyboardStyleMode = KeyboardStyleMode.GESTURE
+    private val isFloatingMode: Boolean
+        get() = keyboardStyleMode == KeyboardStyleMode.FLOATING
+    private var floatXDp: Float = -1f
+    private var floatYDp: Float = -1f
+    private var floatWidthDp: Float = 308f
+    private var floatHeightDp: Float = 268f
+    private var isActivelyDraggingOrResizing: Boolean = false
+
+    private val oneUiInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
+
     private val customWords = linkedSetOf<String>()
     private val wordFreq = mutableMapOf<String, Int>()
     private var clipboardManager: ClipboardManager? = null
     private var clipListenerRegistered = false
     private var lastLeftInset = 0
+    private var lastTopInset = 0
     private var lastRightInset = 0
+    private var lastBottomInset = 0
     private val idleHandler = Handler(Looper.getMainLooper())
     private val lightSleepRunnable = Runnable {
         keyboardView?.enterIdleSleep()
@@ -92,8 +123,16 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     override fun onDestroy() {
         cancelIdleSleep()
         setClipboardListening(false)
+        floatingCard?.animate()?.cancel()
+        sizeBadgeView?.animate()?.cancel()
         keyboardView?.enterIdleSleep()
         keyboardView = null
+        kbShell = null
+        dragHandleView = null
+        sizeBadgeView = null
+        cornerHandles.clear()
+        floatingCard = null
+        rootContainer = null
         super.onDestroy()
     }
 
@@ -145,46 +184,190 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val soundVolume = prefs.getFloat("sound_volume", 0.75f)
         val vibrationOn = prefs.getBoolean("enable_vibration", true)
         val vibrationStrength = prefs.getFloat("vibration_strength", 0.55f)
-        val enAutoSpell = prefs.getBoolean("enable_en_auto_spell", true)
         val showNumbers = prefs.getBoolean("show_number_row", true)
-        val view = FlickKeyboardView(this)
-        view.setAppLanguageEnglish(isEn)
-        view.setTheme(savedTheme)
-        view.reloadCustomBackgroundIfNeeded()
-        view.setKeyboardScale(savedScale)
-        view.setKeyCornerRadiusDp(cornerDp)
-        view.setKeyTextScale(textScale)
-        view.setZeroSpaceEnabled(zeroSpace)
-        view.setSoundEnabled(soundOn)
-        view.setSoundProfile(soundProfile)
-        view.setSoundVolume(soundVolume)
-        view.setVibrationEnabled(vibrationOn)
-        view.setVibrationStrength(vibrationStrength)
-        view.setEnglishAutoSpellEnabled(enAutoSpell)
-        view.setNumberRowVisible(showNumbers)
-        view.listener = this
-        ViewCompat.setOnApplyWindowInsetsListener(view) { v, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.navigationBars() or
+        val legacyFloating = prefs.getBoolean("is_floating_mode", false)
+        keyboardStyleMode = KeyboardStyleMode.fromId(prefs.getString("keyboard_style_mode", null), legacyFloating)
+        floatXDp = prefs.getFloat("floating_x_dp", -1f)
+        floatYDp = prefs.getFloat("floating_y_dp", -1f)
+        floatWidthDp = prefs.getFloat("floating_width_dp", 308f).coerceIn(238f, 440f)
+        floatHeightDp = prefs.getFloat("floating_height_dp", 268f).coerceIn(205f, 390f)
+
+        val density = resources.displayMetrics.density
+        val edgePadPx = (3f * density).roundToInt()
+        val dragTabW = (72f * density).roundToInt()
+        val dragTabH = (24f * density).roundToInt()
+        val cornerHitPx = (28f * density).roundToInt()
+
+        val kbView = FlickKeyboardView(this).apply {
+            setAppLanguageEnglish(isEn)
+            setTheme(savedTheme)
+            reloadCustomBackgroundIfNeeded()
+            setKeyboardScale(savedScale)
+            setKeyCornerRadiusDp(cornerDp)
+            setKeyTextScale(textScale)
+            setZeroSpaceEnabled(zeroSpace)
+            setSoundEnabled(soundOn)
+            setSoundProfile(soundProfile)
+            setSoundVolume(soundVolume)
+            setVibrationEnabled(vibrationOn)
+            setVibrationStrength(vibrationStrength)
+            setEnglishAutoSpellEnabled(false)
+            setNumberRowVisible(showNumbers)
+            setKeyboardStyleMode(keyboardStyleMode)
+            listener = this@KhmerEasyImeService
+        }
+        keyboardView = kbView
+
+        val root = object : FrameLayout(this) {
+            override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                super.onSizeChanged(w, h, oldw, oldh)
+                if (isFloatingMode && !isActivelyDraggingOrResizing && w > 0 && h > 0) {
+                    post { clampAndApplyFloatingLayout(animate = false) }
+                }
+            }
+        }.apply {
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (isFloatingMode) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        rootContainer = root
+
+        val card = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        floatingCard = card
+
+        val shell = FrameLayout(this).apply {
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, 18f * density)
+                }
+            }
+            addView(
+                kbView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        kbShell = shell
+
+        val badge = TextView(this).apply {
+            textSize = 11.5f
+            setTextColor(Color.WHITE)
+            setPadding((11f * density).toInt(), (4f * density).toInt(), (11f * density).toInt(), (4f * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.argb(215, 15, 23, 42))
+                cornerRadius = 999f
+                setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#5BC0B4"))
+            }
+            visibility = View.GONE
+            alpha = 0f
+        }
+        sizeBadgeView = badge
+        shell.addView(
+            badge,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+
+        card.addView(
+            shell,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val handle = FloatingDragHandleView(this).apply {
+            visibility = if (isFloatingMode) View.VISIBLE else View.GONE
+        }
+        dragHandleView = handle
+        attachDragTouchListener(handle)
+        card.addView(
+            handle,
+            FrameLayout.LayoutParams(dragTabW, dragTabH, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        )
+
+        cornerHandles.clear()
+        val corners = listOf(
+            FloatingCornerHandleView.Corner.TL to (Gravity.TOP or Gravity.START),
+            FloatingCornerHandleView.Corner.TR to (Gravity.TOP or Gravity.END),
+            FloatingCornerHandleView.Corner.BL to (Gravity.BOTTOM or Gravity.START),
+            FloatingCornerHandleView.Corner.BR to (Gravity.BOTTOM or Gravity.END)
+        )
+        corners.forEach { (corner, grav) ->
+            val ch = FloatingCornerHandleView(this, corner).apply {
+                visibility = if (isFloatingMode) View.VISIBLE else View.GONE
+            }
+            attachCornerResizeTouchListener(ch, corner, edgePadPx, dragTabH)
+            val lp = FrameLayout.LayoutParams(cornerHitPx, cornerHitPx, grav)
+            if (corner == FloatingCornerHandleView.Corner.BL || corner == FloatingCornerHandleView.Corner.BR) {
+                lp.bottomMargin = (dragTabH - edgePadPx).coerceAtLeast(0)
+            }
+            card.addView(ch, lp)
+            cornerHandles.add(ch)
+        }
+
+        root.addView(
+            card,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, windowInsets ->
+            val sysInsets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
                     WindowInsetsCompat.Type.captionBar() or
                     WindowInsetsCompat.Type.displayCutout()
             )
-            lastLeftInset = insets.left
-            lastRightInset = insets.right
-            if (v.paddingLeft != insets.left || v.paddingRight != insets.right || v.paddingBottom != insets.bottom) {
-                v.setPadding(insets.left, 0, insets.right, insets.bottom)
-                v.requestLayout()
+            lastLeftInset = sysInsets.left
+            lastTopInset = sysInsets.top
+            lastRightInset = sysInsets.right
+            lastBottomInset = sysInsets.bottom
+
+            if (isFloatingMode) {
+                if (kbView.paddingLeft != 0 || kbView.paddingTop != 0 || kbView.paddingRight != 0 || kbView.paddingBottom != 0) {
+                    kbView.setPadding(0, 0, 0, 0)
+                    kbView.requestLayout()
+                }
+                if (!isActivelyDraggingOrResizing) {
+                    clampAndApplyFloatingLayout(animate = false)
+                }
+            } else {
+                val navInsets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.navigationBars() or
+                        WindowInsetsCompat.Type.captionBar() or
+                        WindowInsetsCompat.Type.displayCutout()
+                )
+                if (kbView.paddingLeft != navInsets.left ||
+                    kbView.paddingRight != navInsets.right ||
+                    kbView.paddingBottom != navInsets.bottom
+                ) {
+                    kbView.setPadding(navInsets.left, 0, navInsets.right, navInsets.bottom)
+                    kbView.requestLayout()
+                }
             }
+
             val currentTheme = KeyboardTheme.fromId(
                 getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE).getString("keyboard_theme", null)
             )
             applyExtractAreaStyling(currentTheme)
             windowInsets
         }
-        ViewCompat.requestApplyInsets(view)
-        updateNavigationBarAppearance(savedTheme)
-        keyboardView = view
-        return view
+        ViewCompat.requestApplyInsets(root)
+        applyModeLayoutAndWindow(animateOneUi = false, themeOverride = savedTheme)
+        return root
     }
 
     private fun themeSurfaceColor(theme: KeyboardTheme): Int = when (theme) {
@@ -312,45 +495,515 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         applyExtractAreaStyling(theme)
     }
 
+    override fun onEvaluateFullscreenMode(): Boolean {
+        if (isFloatingMode) return false
+        return super.onEvaluateFullscreenMode()
+    }
+
     override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isKeyboardVisible: Boolean) {
         super.onConfigureWindow(win, isFullscreen, isKeyboardVisible)
-        win.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            if (isFullscreen) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        applyCurrentExtractStyling()
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val theme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        if (isFloatingMode) {
+            win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        } else {
+            win.setLayout(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                if (isFullscreen) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            win.setBackgroundDrawable(ColorDrawable(themeSurfaceColor(theme)))
+            applyCurrentExtractStyling()
+        }
+    }
+
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        if (!isFloatingMode) return
+        val root = rootContainer
+        val totalH = root?.height?.takeIf { it > 0 }
+            ?: window?.window?.decorView?.height?.takeIf { it > 0 }
+            ?: resources.displayMetrics.heightPixels
+        outInsets.contentTopInsets = totalH
+        outInsets.visibleTopInsets = totalH
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        val card = floatingCard
+        if (card != null && card.width > 0 && card.height > 0) {
+            val margin = (8f * resources.displayMetrics.density).toInt()
+            val l = (card.x.toInt() - margin).coerceAtLeast(0)
+            val t = (card.y.toInt() - margin).coerceAtLeast(0)
+            val r = card.x.toInt() + card.width + margin
+            val b = card.y.toInt() + card.height + margin
+            outInsets.touchableRegion.set(l, t, r, b)
+        } else {
+            outInsets.touchableRegion.setEmpty()
+        }
     }
 
     override fun onUpdateExtractingVisibility(ei: EditorInfo?) {
         super.onUpdateExtractingVisibility(ei)
-        applyCurrentExtractStyling()
+        if (!isFloatingMode) applyCurrentExtractStyling()
     }
 
     override fun onUpdateExtractingViews(ei: EditorInfo?) {
         super.onUpdateExtractingViews(ei)
-        applyCurrentExtractStyling()
+        if (!isFloatingMode) applyCurrentExtractStyling()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        keyboardView?.let { ViewCompat.requestApplyInsets(it) }
-        applyCurrentExtractStyling()
+        rootContainer?.let { ViewCompat.requestApplyInsets(it) }
+        if (isFloatingMode) {
+            rootContainer?.post { clampAndApplyFloatingLayout(animate = false) }
+        } else {
+            applyCurrentExtractStyling()
+        }
     }
 
     private fun updateNavigationBarAppearance(theme: KeyboardTheme) {
-        window?.window?.let { win ->
-            WindowCompat.setDecorFitsSystemWindows(win, true)
-            WindowCompat.getInsetsController(win, win.decorView).isAppearanceLightNavigationBars =
-                (theme != KeyboardTheme.ONEUI_DARK && theme != KeyboardTheme.DEEP_DARK && theme != KeyboardTheme.CUSTOM)
-            win.setBackgroundDrawable(ColorDrawable(themeSurfaceColor(theme)))
+        val floatingThemeBorder = when (theme) {
+            KeyboardTheme.CUSTOM -> Color.argb(145, 91, 192, 180)
+            KeyboardTheme.DEEP_DARK -> Color.argb(110, 91, 192, 180)
+            KeyboardTheme.ONEUI_DARK -> Color.argb(115, 91, 192, 180)
+            else -> Color.argb(135, 71, 175, 165)
         }
-        applyExtractAreaStyling(theme)
+        val surfaceColor = themeSurfaceColor(theme)
+        dragHandleView?.setThemeColors(surfaceColor, floatingThemeBorder, theme != KeyboardTheme.ONEUI_WHITE)
+        if (isFloatingMode) {
+            val density = resources.displayMetrics.density
+            kbShell?.foreground = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = 18f * density
+                setStroke((1.5f * density).toInt().coerceAtLeast(1), floatingThemeBorder)
+            }
+        } else {
+            kbShell?.foreground = null
+        }
+
+        window?.window?.let { win ->
+            if (isFloatingMode) {
+                WindowCompat.setDecorFitsSystemWindows(win, false)
+                win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            } else {
+                WindowCompat.setDecorFitsSystemWindows(win, true)
+                WindowCompat.getInsetsController(win, win.decorView).isAppearanceLightNavigationBars =
+                    (theme != KeyboardTheme.ONEUI_DARK && theme != KeyboardTheme.DEEP_DARK && theme != KeyboardTheme.CUSTOM)
+                win.setBackgroundDrawable(ColorDrawable(surfaceColor))
+            }
+        }
+        if (!isFloatingMode) {
+            applyExtractAreaStyling(theme)
+        }
+    }
+
+    private fun clampAndApplyFloatingLayout(animate: Boolean) {
+        val root = rootContainer ?: return
+        val card = floatingCard ?: return
+        val shell = kbShell ?: return
+        if (!isFloatingMode) return
+
+        val density = resources.displayMetrics.density
+        val edgePadPx = (3f * density).roundToInt()
+        val dragTabH = (24f * density).roundToInt()
+
+        val rootW = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val rootH = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+
+        val minCardX = lastLeftInset + 4f * density
+        val maxCardRight = (rootW - lastRightInset - 4f * density).coerceAtLeast(minCardX + 240f * density)
+        val minCardY = lastTopInset + 8f * density
+        val maxCardBottom = (rootH - lastBottomInset - 6f * density).coerceAtLeast(minCardY + 230f * density)
+
+        val maxKbWDp = ((maxCardRight - minCardX - edgePadPx * 2) / density).coerceAtLeast(238f)
+        val maxKbHDp = ((maxCardBottom - minCardY - edgePadPx - dragTabH) / density).coerceAtLeast(205f)
+        floatWidthDp = floatWidthDp.coerceIn(238f, minOf(440f, maxKbWDp))
+        floatHeightDp = floatHeightDp.coerceIn(205f, minOf(390f, maxKbHDp))
+
+        val kbW = (floatWidthDp * density).roundToInt()
+        val kbH = (floatHeightDp * density).roundToInt()
+        val cardW = kbW + edgePadPx * 2
+        val cardH = kbH + edgePadPx + dragTabH
+
+        val maxX = (maxCardRight - cardW).coerceAtLeast(minCardX)
+        val maxY = (maxCardBottom - cardH).coerceAtLeast(minCardY)
+
+        val targetX = if (floatXDp < 0f) {
+            ((minCardX + maxCardRight - cardW) / 2f).coerceIn(minCardX, maxX)
+        } else {
+            (floatXDp * density).coerceIn(minCardX, maxX)
+        }
+        val targetY = if (floatYDp < 0f) {
+            (maxCardBottom - cardH - 16f * density).coerceIn(minCardY, maxY)
+        } else {
+            (floatYDp * density).coerceIn(minCardY, maxY)
+        }
+        floatXDp = targetX / density
+        floatYDp = targetY / density
+
+        val shellLp = (shell.layoutParams as? FrameLayout.LayoutParams)
+            ?: FrameLayout.LayoutParams(kbW, kbH)
+        if (shellLp.width != kbW || shellLp.height != kbH ||
+            shellLp.leftMargin != edgePadPx || shellLp.topMargin != edgePadPx ||
+            shellLp.rightMargin != edgePadPx || shellLp.bottomMargin != dragTabH
+        ) {
+            shellLp.width = kbW
+            shellLp.height = kbH
+            shellLp.setMargins(edgePadPx, edgePadPx, edgePadPx, dragTabH)
+            shell.layoutParams = shellLp
+        }
+
+        val cardLp = (card.layoutParams as? FrameLayout.LayoutParams)
+            ?: FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        if (cardLp.width != ViewGroup.LayoutParams.WRAP_CONTENT || cardLp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            cardLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+            cardLp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            card.layoutParams = cardLp
+        }
+
+        card.x = targetX
+        card.y = targetY
+        if (animate) {
+            playOneUiEnterAnimation(floating = true)
+        }
+        root.requestLayout()
+    }
+
+    private fun applyModeLayoutAndWindow(animateOneUi: Boolean, themeOverride: KeyboardTheme? = null) {
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        val theme = themeOverride ?: KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
+        val density = resources.displayMetrics.density
+        val root = rootContainer
+        val card = floatingCard
+        val shell = kbShell
+        val kbView = keyboardView
+
+        kbView?.setKeyboardStyleMode(keyboardStyleMode)
+
+        if (isFloatingMode) {
+            root?.layoutParams = root?.layoutParams?.apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.MATCH_PARENT
+            }
+            shell?.clipToOutline = true
+            shell?.elevation = 12f * density
+            dragHandleView?.visibility = View.VISIBLE
+            cornerHandles.forEach { it.visibility = View.VISIBLE }
+            kbView?.setPadding(0, 0, 0, 0)
+            window?.window?.let { win ->
+                win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            updateNavigationBarAppearance(theme)
+            clampAndApplyFloatingLayout(animate = animateOneUi)
+        } else {
+            floatingCard?.animate()?.cancel()
+            root?.layoutParams = root?.layoutParams?.apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            card?.x = 0f
+            card?.y = 0f
+            card?.scaleX = 1f
+            card?.scaleY = 1f
+            card?.alpha = 1f
+            card?.translationY = 0f
+            card?.layoutParams = (card?.layoutParams as? FrameLayout.LayoutParams)?.apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            shell?.clipToOutline = false
+            shell?.elevation = 0f
+            shell?.foreground = null
+            shell?.layoutParams = (shell?.layoutParams as? FrameLayout.LayoutParams)?.apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+                setMargins(0, 0, 0, 0)
+            }
+            dragHandleView?.visibility = View.GONE
+            cornerHandles.forEach { it.visibility = View.GONE }
+            sizeBadgeView?.visibility = View.GONE
+            window?.window?.let { win ->
+                val isFs = isFullscreenMode
+                win.setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    if (isFs) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            updateNavigationBarAppearance(theme)
+            if (animateOneUi) {
+                playOneUiEnterAnimation(floating = false)
+            }
+        }
+        root?.let { ViewCompat.requestApplyInsets(it) }
+    }
+
+    private fun playOneUiEnterAnimation(floating: Boolean) {
+        val card = floatingCard ?: return
+        card.animate().cancel()
+        if (floating) {
+            val density = resources.displayMetrics.density
+            card.alpha = 0.65f
+            card.scaleX = 0.90f
+            card.scaleY = 0.90f
+            card.translationY = 18f * density
+            card.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .translationY(0f)
+                .setDuration(280L)
+                .setInterpolator(oneUiInterpolator)
+                .start()
+        } else {
+            val density = resources.displayMetrics.density
+            card.alpha = 0.78f
+            card.scaleX = 0.96f
+            card.scaleY = 0.96f
+            card.translationY = 16f * density
+            card.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .translationY(0f)
+                .setDuration(240L)
+                .setInterpolator(oneUiInterpolator)
+                .start()
+        }
+    }
+
+    private fun attachDragTouchListener(handle: View) {
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0f
+        var startY = 0f
+
+        handle.setOnTouchListener { _, ev ->
+            val card = floatingCard ?: return@setOnTouchListener false
+            val root = rootContainer ?: return@setOnTouchListener false
+            if (!isFloatingMode) return@setOnTouchListener false
+            val density = resources.displayMetrics.density
+
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    isActivelyDraggingOrResizing = true
+                    downRawX = ev.rawX
+                    downRawY = ev.rawY
+                    startX = card.x
+                    startY = card.y
+                    card.animate().cancel()
+                    card.animate()
+                        .scaleX(1.02f)
+                        .scaleY(1.02f)
+                        .setDuration(140L)
+                        .setInterpolator(oneUiInterpolator)
+                        .start()
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val rootW = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+                    val rootH = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+                    val minX = lastLeftInset + 4f * density
+                    val maxX = (rootW - lastRightInset - 4f * density - card.width).coerceAtLeast(minX)
+                    val minY = lastTopInset + 8f * density
+                    val maxY = (rootH - lastBottomInset - 6f * density - card.height).coerceAtLeast(minY)
+                    val nx = (startX + (ev.rawX - downRawX)).coerceIn(minX, maxX)
+                    val ny = (startY + (ev.rawY - downRawY)).coerceIn(minY, maxY)
+                    card.x = nx
+                    card.y = ny
+                    floatXDp = nx / density
+                    floatYDp = ny / density
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isActivelyDraggingOrResizing = false
+                    card.animate().cancel()
+                    card.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(180L)
+                        .setInterpolator(oneUiInterpolator)
+                        .start()
+                    val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+                    prefs.edit()
+                        .putFloat("floating_x_dp", floatXDp)
+                        .putFloat("floating_y_dp", floatYDp)
+                        .apply()
+                    root.requestLayout()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun attachCornerResizeTouchListener(
+        handle: FloatingCornerHandleView,
+        corner: FloatingCornerHandleView.Corner,
+        edgePadPx: Int,
+        dragTabH: Int
+    ) {
+        var downRawX = 0f
+        var downRawY = 0f
+        var startCardX = 0f
+        var startCardY = 0f
+        var startKbW = 0f
+        var startKbH = 0f
+        var anchorRight = 0f
+        var anchorBottom = 0f
+
+        handle.setOnTouchListener { _, ev ->
+            val card = floatingCard ?: return@setOnTouchListener false
+            val shell = kbShell ?: return@setOnTouchListener false
+            val root = rootContainer ?: return@setOnTouchListener false
+            if (!isFloatingMode) return@setOnTouchListener false
+            val density = resources.displayMetrics.density
+
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    isActivelyDraggingOrResizing = true
+                    downRawX = ev.rawX
+                    downRawY = ev.rawY
+                    startCardX = card.x
+                    startCardY = card.y
+                    startKbW = shell.width.toFloat()
+                    startKbH = shell.height.toFloat()
+                    anchorRight = startCardX + startKbW + edgePadPx * 2f
+                    anchorBottom = startCardY + startKbH + edgePadPx + dragTabH
+                    handle.setActive(true)
+                    sizeBadgeView?.apply {
+                        animate().cancel()
+                        text = "${(startKbW / density).roundToInt()} × ${(startKbH / density).roundToInt()} dp"
+                        visibility = View.VISIBLE
+                        alpha = 0f
+                        animate().alpha(1f).setDuration(130L).setInterpolator(oneUiInterpolator).start()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val rootW = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+                    val rootH = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+                    val minCardX = lastLeftInset + 4f * density
+                    val maxCardRight = rootW - lastRightInset - 4f * density
+                    val minCardY = lastTopInset + 8f * density
+                    val maxCardBottom = rootH - lastBottomInset - 6f * density
+
+                    val minKbW = 238f * density
+                    val minKbH = 205f * density
+                    val maxKbW = 440f * density
+                    val maxKbH = 390f * density
+
+                    val dx = ev.rawX - downRawX
+                    val dy = ev.rawY - downRawY
+
+                    val newKbW: Float
+                    val newCardX: Float
+                    if (corner == FloatingCornerHandleView.Corner.TR || corner == FloatingCornerHandleView.Corner.BR) {
+                        val availW = (maxCardRight - startCardX - edgePadPx * 2f).coerceAtLeast(minKbW)
+                        newKbW = (startKbW + dx).coerceIn(minKbW, minOf(maxKbW, availW))
+                        newCardX = startCardX
+                    } else {
+                        val availW = (anchorRight - minCardX - edgePadPx * 2f).coerceAtLeast(minKbW)
+                        newKbW = (startKbW - dx).coerceIn(minKbW, minOf(maxKbW, availW))
+                        newCardX = anchorRight - (newKbW + edgePadPx * 2f)
+                    }
+
+                    val newKbH: Float
+                    val newCardY: Float
+                    if (corner == FloatingCornerHandleView.Corner.BL || corner == FloatingCornerHandleView.Corner.BR) {
+                        val availH = (maxCardBottom - startCardY - edgePadPx - dragTabH).coerceAtLeast(minKbH)
+                        newKbH = (startKbH + dy).coerceIn(minKbH, minOf(maxKbH, availH))
+                        newCardY = startCardY
+                    } else {
+                        val availH = (anchorBottom - minCardY - edgePadPx - dragTabH).coerceAtLeast(minKbH)
+                        newKbH = (startKbH - dy).coerceIn(minKbH, minOf(maxKbH, availH))
+                        newCardY = anchorBottom - (newKbH + edgePadPx + dragTabH)
+                    }
+
+                    card.x = newCardX
+                    card.y = newCardY
+                    floatXDp = newCardX / density
+                    floatYDp = newCardY / density
+                    floatWidthDp = newKbW / density
+                    floatHeightDp = newKbH / density
+
+                    val targetW = newKbW.roundToInt()
+                    val targetH = newKbH.roundToInt()
+                    val lp = shell.layoutParams
+                    if (lp != null && (lp.width != targetW || lp.height != targetH)) {
+                        lp.width = targetW
+                        lp.height = targetH
+                        shell.layoutParams = lp
+                    }
+                    sizeBadgeView?.text = "${floatWidthDp.roundToInt()} × ${floatHeightDp.roundToInt()} dp"
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isActivelyDraggingOrResizing = false
+                    handle.setActive(false)
+                    sizeBadgeView?.let { badge ->
+                        badge.animate().cancel()
+                        badge.animate()
+                            .alpha(0f)
+                            .setDuration(180L)
+                            .setInterpolator(oneUiInterpolator)
+                            .withEndAction { badge.visibility = View.GONE }
+                            .start()
+                    }
+                    val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+                    prefs.edit()
+                        .putFloat("floating_x_dp", floatXDp)
+                        .putFloat("floating_y_dp", floatYDp)
+                        .putFloat("floating_width_dp", floatWidthDp)
+                        .putFloat("floating_height_dp", floatHeightDp)
+                        .apply()
+                    root.requestLayout()
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     override fun onThemeChanged(theme: KeyboardTheme) {
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         prefs.edit().putString("keyboard_theme", theme.id).apply()
         updateNavigationBarAppearance(theme)
+    }
+
+    override fun getKeyboardStyleMode(): KeyboardStyleMode = keyboardStyleMode
+
+    override fun onKeyboardStyleModeChanged(style: KeyboardStyleMode) {
+        if (keyboardStyleMode == style) return
+        val wasFloating = isFloatingMode
+        keyboardStyleMode = style
+        val nowFloating = isFloatingMode
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("keyboard_style_mode", style.id)
+            .putBoolean("is_floating_mode", nowFloating)
+            .apply()
+        if (wasFloating != nowFloating) {
+            updateFullscreenMode()
+            applyModeLayoutAndWindow(animateOneUi = true)
+        } else {
+            keyboardView?.setKeyboardStyleMode(style)
+        }
+    }
+
+    override fun onResetFloatingBounds() {
+        floatXDp = -1f
+        floatYDp = -1f
+        floatWidthDp = 308f
+        floatHeightDp = 268f
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putFloat("floating_x_dp", -1f)
+            .putFloat("floating_y_dp", -1f)
+            .putFloat("floating_width_dp", 308f)
+            .putFloat("floating_height_dp", 268f)
+            .apply()
+        if (isFloatingMode) {
+            clampAndApplyFloatingLayout(animate = true)
+        }
     }
 
     override fun getSavedWords(): List<String> = customWords.toList()
@@ -409,11 +1062,6 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         prefs.edit().putFloat("vibration_strength", strength).apply()
     }
 
-    override fun onEnglishAutoSpellChanged(enabled: Boolean) {
-        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("enable_en_auto_spell", enabled).apply()
-    }
-
     override fun onNumberRowVisibleChanged(visible: Boolean) {
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         prefs.edit().putBoolean("show_number_row", visible).apply()
@@ -426,6 +1074,17 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val savedTheme = KeyboardTheme.fromId(prefs.getString("keyboard_theme", null))
         val isEn = ThemeColorPrefs.isEnglishAppLang(prefs)
         val soundOn = prefs.getBoolean("enable_sound", true)
+        val legacyFloating = prefs.getBoolean("is_floating_mode", false)
+        val savedStyle = KeyboardStyleMode.fromId(prefs.getString("keyboard_style_mode", null), legacyFloating)
+        val floatingChanged = (savedStyle == KeyboardStyleMode.FLOATING) != isFloatingMode
+        val styleChanged = savedStyle != keyboardStyleMode
+        keyboardStyleMode = savedStyle
+        if (isFloatingMode) {
+            floatXDp = prefs.getFloat("floating_x_dp", floatXDp)
+            floatYDp = prefs.getFloat("floating_y_dp", floatYDp)
+            floatWidthDp = prefs.getFloat("floating_width_dp", 308f).coerceIn(238f, 440f)
+            floatHeightDp = prefs.getFloat("floating_height_dp", 268f).coerceIn(205f, 390f)
+        }
         keyboardView?.setAppLanguageEnglish(isEn)
         keyboardView?.setTheme(savedTheme)
         keyboardView?.reloadCustomBackgroundIfNeeded()
@@ -443,16 +1102,25 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }
         keyboardView?.setVibrationEnabled(prefs.getBoolean("enable_vibration", true))
         keyboardView?.setVibrationStrength(prefs.getFloat("vibration_strength", 0.55f))
-        keyboardView?.setEnglishAutoSpellEnabled(prefs.getBoolean("enable_en_auto_spell", true))
+        keyboardView?.setEnglishAutoSpellEnabled(false)
         keyboardView?.setNumberRowVisible(prefs.getBoolean("show_number_row", true))
+        keyboardView?.setKeyboardStyleMode(keyboardStyleMode)
         if (!restarting) {
             keyboardView?.resetToMainLayer()
         }
         if (keyboardView?.isEnglishActive() == true) {
             KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
         }
-        keyboardView?.let { ViewCompat.requestApplyInsets(it) }
-        updateNavigationBarAppearance(savedTheme)
+        if (floatingChanged) {
+            updateFullscreenMode()
+            applyModeLayoutAndWindow(animateOneUi = false, themeOverride = savedTheme)
+        } else if (styleChanged) {
+            rootContainer?.let { ViewCompat.requestApplyInsets(it) }
+            updateNavigationBarAppearance(savedTheme)
+        } else {
+            rootContainer?.let { ViewCompat.requestApplyInsets(it) }
+            updateNavigationBarAppearance(savedTheme)
+        }
         setClipboardListening(true)
         syncSystemClipboard()
         keyboardView?.updateSuggestions(emptyList())
@@ -469,10 +1137,26 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         keyboardView?.reloadCustomBackgroundIfNeeded()
         keyboardView?.resumeCustomBgAnimation()
         updateNavigationBarAppearance(savedTheme)
+        if (isFloatingMode) {
+            floatingCard?.let { card ->
+                card.animate().cancel()
+                card.alpha = 0.74f
+                card.scaleX = 0.94f
+                card.scaleY = 0.94f
+                card.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(220L)
+                    .setInterpolator(oneUiInterpolator)
+                    .start()
+            }
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        floatingCard?.animate()?.cancel()
         keyboardView?.pauseCustomBgAnimation()
         keyboardView?.resetToMainLayer()
         setClipboardListening(false)
@@ -481,6 +1165,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        floatingCard?.animate()?.cancel()
         keyboardView?.pauseCustomBgAnimation()
         keyboardView?.resetToMainLayer()
         setClipboardListening(false)
@@ -501,23 +1186,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     }
 
     private fun tryAutoSpellEnglishBeforeCursor() {
-        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("enable_en_auto_spell", true)) return
-        val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
-        if (before.isEmpty()) return
-        val lastChar = before.last()
-        if (!(lastChar in 'a'..'z' || lastChar in 'A'..'Z' || lastChar == '\'')) return
-        val match = Regex("([A-Za-z']+)$").find(before) ?: return
-        val word = match.groupValues[1]
-        if (word.length < 2) return
-        KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
-        val corrected = KhmerFlickLayout.autoCorrectEnglishWord(word, customWords, wordFreq)
-        if (corrected != null && corrected != word) {
-            ic.deleteSurroundingText(word.length, 0)
-            ic.commitText(corrected, 1)
-            recordWordUsage(corrected, 1)
-        }
+        return
     }
 
     private fun recordCurrentWordBeforeCursor() {
@@ -533,9 +1202,6 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     override fun onCommitText(text: String) {
         val ic = currentInputConnection ?: return
         if (text == " " || text == "\u200B" || text == "\n" || text in setOf("។", ".", ",", "?", "!")) {
-            if (text == " " || text in setOf(".", ",", "?", "!")) {
-                tryAutoSpellEnglishBeforeCursor()
-            }
             recordCurrentWordBeforeCursor()
         }
         ic.commitText(text, 1)
@@ -554,7 +1220,6 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     }
 
     override fun onEnter() {
-        tryAutoSpellEnglishBeforeCursor()
         recordCurrentWordBeforeCursor()
         keyboardView?.updateSuggestions(emptyList())
         val ic = currentInputConnection ?: return
@@ -588,15 +1253,25 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
         val fragment = before.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
-        if (fragment.isNotEmpty()) {
-            ic.deleteSurroundingText(fragment.length, 0)
-        }
         recordWordUsage(word, 2)
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         val zeroSpace = prefs.getBoolean("enable_zero_space", false)
         val isLatin = word.any { it in 'a'..'z' || it in 'A'..'Z' }
         val suffix = if (!isLatin && zeroSpace) "\u200B" else " "
-        ic.commitText("$word$suffix", 1)
+        ic.beginBatchEdit()
+        try {
+            if (fragment.isNotEmpty() && word.startsWith(fragment)) {
+                val remainder = word.substring(fragment.length)
+                ic.commitText("$remainder$suffix", 1)
+            } else {
+                if (fragment.isNotEmpty()) {
+                    ic.deleteSurroundingText(fragment.length, 0)
+                }
+                ic.commitText("$word$suffix", 1)
+            }
+        } finally {
+            ic.endBatchEdit()
+        }
         refreshSuggestions()
     }
 
@@ -628,5 +1303,153 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }
         val mode = if (isLatin) KeyboardMode.ENGLISH else KeyboardMode.KHMER
         keyboardView?.updateSuggestions(KhmerFlickLayout.suggestWords(fragment, mode, customWords, wordFreq))
+    }
+
+    private class FloatingCornerHandleView(
+        context: Context,
+        private val corner: Corner
+    ) : View(context) {
+        enum class Corner { TL, TR, BL, BR }
+
+        private var active = false
+        private val density = resources.displayMetrics.density
+        private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 5.4f * density
+            color = Color.argb(120, 15, 23, 42)
+        }
+        private val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 3.4f * density
+            color = Color.parseColor("#5BC0B4")
+        }
+        private val path = Path()
+
+        fun setActive(isActive: Boolean) {
+            if (active != isActive) {
+                active = isActive
+                bracketPaint.color = if (isActive) Color.parseColor("#7CE4D8") else Color.parseColor("#5BC0B4")
+                bracketPaint.strokeWidth = (if (isActive) 4.2f else 3.4f) * density
+                invalidate()
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val pad = 2.5f * density
+            val r = (12f * density).coerceAtMost(w * 0.45f)
+            val leg = (11f * density).coerceAtMost(w - pad - r)
+            path.reset()
+            when (corner) {
+                Corner.TL -> {
+                    path.moveTo(pad, pad + r + leg)
+                    path.lineTo(pad, pad + r)
+                    path.quadTo(pad, pad, pad + r, pad)
+                    path.lineTo(pad + r + leg, pad)
+                }
+                Corner.TR -> {
+                    path.moveTo(w - pad - r - leg, pad)
+                    path.lineTo(w - pad - r, pad)
+                    path.quadTo(w - pad, pad, w - pad, pad + r)
+                    path.lineTo(w - pad, pad + r + leg)
+                }
+                Corner.BL -> {
+                    path.moveTo(pad, h - pad - r - leg)
+                    path.lineTo(pad, h - pad - r)
+                    path.quadTo(pad, h - pad, pad + r, h - pad)
+                    path.lineTo(pad + r + leg, h - pad)
+                }
+                Corner.BR -> {
+                    path.moveTo(w - pad - r - leg, h - pad)
+                    path.lineTo(w - pad - r, h - pad)
+                    path.quadTo(w - pad, h - pad, w - pad, h - pad - r)
+                    path.lineTo(w - pad, h - pad - r - leg)
+                }
+            }
+            canvas.drawPath(path, outlinePaint)
+            canvas.drawPath(path, bracketPaint)
+        }
+    }
+
+    private class FloatingDragHandleView(context: Context) : View(context) {
+        private val density = resources.displayMetrics.density
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#17191E")
+        }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.4f * density
+            color = Color.argb(130, 91, 192, 180)
+        }
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 1.5f * density
+            color = Color.parseColor("#CBD5E1")
+        }
+        private val tabPath = Path()
+        private val iconPath = Path()
+
+        fun setThemeColors(surfaceColor: Int, borderColor: Int, isDark: Boolean) {
+            fillPaint.color = surfaceColor
+            borderPaint.color = borderColor
+            iconPaint.color = if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#334155")
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val bPad = 1.2f * density
+            val r = (h - bPad) * 0.72f
+
+            tabPath.reset()
+            tabPath.moveTo(0f, 0f)
+            tabPath.lineTo(w, 0f)
+            tabPath.cubicTo(w - 8f * density, 0f, w - 10f * density, h - bPad, w - 10f * density - r, h - bPad)
+            tabPath.lineTo(10f * density + r, h - bPad)
+            tabPath.cubicTo(10f * density, h - bPad, 8f * density, 0f, 0f, 0f)
+            tabPath.close()
+
+            canvas.drawPath(tabPath, fillPaint)
+            canvas.drawPath(tabPath, borderPaint)
+
+            val cx = w / 2f
+            val cy = h * 0.48f
+            val dotR = 2.6f * density
+            canvas.drawCircle(cx, cy, dotR, iconPaint)
+
+            val arrowDist = 6.2f * density
+            val arrowLen = 2.2f * density
+            iconPath.reset()
+            // Left chevron <
+            iconPath.moveTo(cx - arrowDist + arrowLen, cy - arrowLen)
+            iconPath.lineTo(cx - arrowDist, cy)
+            iconPath.lineTo(cx - arrowDist + arrowLen, cy + arrowLen)
+            // Right chevron >
+            iconPath.moveTo(cx + arrowDist - arrowLen, cy - arrowLen)
+            iconPath.lineTo(cx + arrowDist, cy)
+            iconPath.lineTo(cx + arrowDist - arrowLen, cy + arrowLen)
+            // Up chevron ^
+            iconPath.moveTo(cx - arrowLen, cy - arrowDist + arrowLen)
+            iconPath.lineTo(cx, cy - arrowDist)
+            iconPath.lineTo(cx + arrowLen, cy - arrowDist + arrowLen)
+            // Down chevron v
+            iconPath.moveTo(cx - arrowLen, cy + arrowDist - arrowLen)
+            iconPath.lineTo(cx, cy + arrowDist)
+            iconPath.lineTo(cx + arrowLen, cy + arrowDist - arrowLen)
+            canvas.drawPath(iconPath, iconPaint)
+        }
     }
 }

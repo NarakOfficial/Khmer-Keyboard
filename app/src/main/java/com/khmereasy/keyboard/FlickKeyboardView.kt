@@ -13,6 +13,7 @@ import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -81,11 +82,15 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun onSoundVolumeChanged(volume: Float)
         fun onVibrationEnabledChanged(enabled: Boolean)
         fun onVibrationStrengthChanged(strength: Float)
-        fun onEnglishAutoSpellChanged(enabled: Boolean)
         fun onNumberRowVisibleChanged(visible: Boolean)
+        fun getKeyboardStyleMode(): KeyboardStyleMode
+        fun onKeyboardStyleModeChanged(style: KeyboardStyleMode)
+        fun onResetFloatingBounds()
     }
 
     var listener: OnKeyboardActionListener? = null
+
+    private enum class ShiftState { OFF, ON, CAPS }
 
     private var mode: KeyboardMode = KeyboardMode.KHMER
     private var previousLang: KeyboardMode = KeyboardMode.KHMER
@@ -93,6 +98,14 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var keyHeightScale: Float = 1.0f
     private var keyCornerRadiusDp: Float = 11f
     private var keyTextScale: Float = 1.0f
+    private var keyboardStyleMode: KeyboardStyleMode = KeyboardStyleMode.GESTURE
+    private val isStandardStyle: Boolean
+        get() = keyboardStyleMode == KeyboardStyleMode.STANDARD
+    private var isFloatingMode: Boolean = false
+    private var standardShift: ShiftState = ShiftState.OFF
+    private var standardSymPage: Int = 1
+    private var lastShiftTapMs: Long = 0L
+    private var floatingWidthRatio: Float = 1.0f
     private var showNumberRow: Boolean = true
     private var zeroSpaceEnabled: Boolean = false
     private var soundEnabled: Boolean = true
@@ -100,7 +113,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var soundVolume: Float = 0.75f
     private var vibrationEnabled: Boolean = true
     private var vibrationStrength: Float = 0.55f
-    private var englishAutoSpell: Boolean = true
+    private var englishAutoSpell: Boolean = false
 
     private val cachedVibrator: Vibrator? by lazy {
         try {
@@ -145,8 +158,8 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val swipeDeleteStartPx = 34f * density
     private val swipeLangThresholdPx = 22f * density
     private val keyHitMarginPx = 22f * density
-    private val suggestionBarHeightPx = 40f * density
-    private val keyGapPx = 4.5f * density
+    private var suggestionBarHeightPx = 40f * density
+    private var keyGapPx = 4.5f * density
     private var cornerRadiusPx = keyCornerRadiusDp * density
 
     private enum class DragState { TAP, FLICK_DOWN, FLICK_UP, SWIPE_DELETE, SWIPE_RIGHT, SWIPE_LANG }
@@ -384,6 +397,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
     private val smileArcRect = RectF()
     private val tempShadowRect = RectF()
+    private val shiftArrowPath = Path()
 
     private fun isEnglishEffective(): Boolean =
         mode == KeyboardMode.ENGLISH ||
@@ -766,6 +780,56 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
     }
 
+    private fun updateScaledTextSizes() {
+        val effScale = if (isFloatingMode) {
+            keyTextScale * (0.80f + 0.20f * floatingWidthRatio)
+        } else {
+            keyTextScale
+        }
+        topCharPaint.textSize = 16.5f * density * effScale
+        bottomCharPaint.textSize = 11f * density * effScale
+        enterTextPaint.textSize = 15.5f * density * effScale
+        suggestionPaint.textSize = if (isFloatingMode) {
+            14f * density * (0.86f + 0.14f * floatingWidthRatio)
+        } else {
+            15f * density
+        }
+        emojiTextPaint.textSize = if (isFloatingMode) {
+            20f * density * (0.85f + 0.15f * floatingWidthRatio)
+        } else {
+            22f * density
+        }
+    }
+
+    fun setKeyboardStyleMode(style: KeyboardStyleMode) {
+        val floating = style == KeyboardStyleMode.FLOATING
+        val styleChanged = keyboardStyleMode != style
+        val floatingChanged = isFloatingMode != floating
+        if (styleChanged || floatingChanged) {
+            keyboardStyleMode = style
+            isFloatingMode = floating
+            standardShift = ShiftState.OFF
+            standardSymPage = 1
+            suggestionBarHeightPx = if (floating) 35f * density else 40f * density
+            keyGapPx = if (floating) 3.2f * density else 4.5f * density
+            updateScaledTextSizes()
+            requestLayout()
+            buildLayoutRects()
+            invalidate()
+        }
+    }
+
+    fun setFloatingMode(floating: Boolean) {
+        val target = if (floating) {
+            KeyboardStyleMode.FLOATING
+        } else if (keyboardStyleMode == KeyboardStyleMode.FLOATING) {
+            KeyboardStyleMode.GESTURE
+        } else {
+            keyboardStyleMode
+        }
+        setKeyboardStyleMode(target)
+    }
+
     fun setKeyboardScale(scale: Float) {
         keyHeightScale = scale.coerceIn(0.82f, 1.25f)
         requestLayout()
@@ -782,14 +846,12 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     fun setKeyTextScale(scale: Float) {
         keyTextScale = scale.coerceIn(0.78f, 1.32f)
-        topCharPaint.textSize = 16.5f * density * keyTextScale
-        bottomCharPaint.textSize = 11f * density * keyTextScale
-        enterTextPaint.textSize = 15.5f * density * keyTextScale
+        updateScaledTextSizes()
         invalidate()
     }
 
     fun setEnglishAutoSpellEnabled(enabled: Boolean) {
-        englishAutoSpell = enabled
+        englishAutoSpell = false
     }
 
     fun setNumberRowVisible(visible: Boolean, animate: Boolean = false) {
@@ -853,9 +915,14 @@ class FlickKeyboardView @JvmOverloads constructor(
         clearAllPointers()
         themePopup?.dismiss()
         settingsPopup?.dismiss()
+        standardShift = ShiftState.OFF
+        standardSymPage = 1
         if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) {
             mode = previousLang
             requestLayout()
+            buildLayoutRects()
+            invalidate()
+        } else if (isStandardStyle) {
             buildLayoutRects()
             invalidate()
         }
@@ -1401,6 +1468,22 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun buildRows(): List<List<DualFlickKey>> {
         val rows = mutableListOf<List<DualFlickKey>>()
+        if (isStandardStyle) {
+            if (mode == KeyboardMode.SYMBOLS) {
+                rows.addAll(KhmerFlickLayout.standardSymbolRows(standardSymPage))
+                rows.add(KhmerFlickLayout.standardBottomRow(mode, previousLang))
+                return rows
+            }
+            val shifted = standardShift != ShiftState.OFF
+            val main = if (mode == KeyboardMode.ENGLISH) {
+                KhmerFlickLayout.standardEnglishRows(shifted)
+            } else {
+                KhmerFlickLayout.standardKhmerRows(shifted)
+            }
+            rows.addAll(main)
+            rows.add(KhmerFlickLayout.standardBottomRow(mode, previousLang))
+            return rows
+        }
         if (mode == KeyboardMode.SYMBOLS) {
             val sym = if (previousLang == KeyboardMode.ENGLISH) {
                 KhmerFlickLayout.englishSymbolRows
@@ -1422,13 +1505,18 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val effectiveRows = if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) 5f else measuredRowUnits.coerceIn(4f, 5f)
+        val effectiveRows = if (isStandardStyle || mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) 5f else measuredRowUnits.coerceIn(4f, 5f)
         val desiredH = (effectiveRows * 52f * density * keyHeightScale + suggestionBarHeightPx + 14f * density).toInt() + paddingTop + paddingBottom
         setMeasuredDimension(w, resolveSize(desiredH, heightMeasureSpec))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0) {
+            val wDp = w / density
+            floatingWidthRatio = if (isFloatingMode) (wDp / 356f).coerceIn(0.66f, 1.0f) else 1.0f
+            updateScaledTextSizes()
+        }
         if (w > 0 && h > 0) {
             customFallbackPaint.shader = LinearGradient(
                 0f, 0f, w.toFloat(), h.toFloat(),
@@ -1635,7 +1723,11 @@ class FlickKeyboardView @JvmOverloads constructor(
             emojiMaxScrollPx = (totalContentH - emojiViewportRect.height()).coerceAtLeast(0f)
             emojiScrollY = emojiScrollY.coerceIn(0f, emojiMaxScrollPx)
 
-            val bottomRow = KhmerFlickLayout.bottomRow(mode, previousLang)
+            val bottomRow = if (isStandardStyle) {
+                KhmerFlickLayout.standardBottomRow(mode, previousLang)
+            } else {
+                KhmerFlickLayout.bottomRow(mode, previousLang)
+            }
             val totalWeight = bottomRow.sumOf { it.weight.toDouble() }.toFloat()
             var cursorX = contentLeft
             val bTop = kbBottom - bottomH + keyGapPx / 2f
@@ -1652,7 +1744,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         numberRowKeyIds.clear()
         val rows = buildRows()
         val isNormalLayer = mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH
-        val hasNumberRowSlot = isNormalLayer && (showNumberRow || numberRowProgress > 0.001f)
+        val hasNumberRowSlot = !isStandardStyle && isNormalLayer && (showNumberRow || numberRowProgress > 0.001f)
 
         if (hasNumberRowSlot && rows.size > 1) {
             val remainingRows = rows.size - 1
@@ -1691,12 +1783,14 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         rows.forEachIndexed { rIdx, row ->
             val totalWeight = row.sumOf { it.weight.toDouble() }.toFloat()
-            var cursorX = contentLeft
+            val centerEnglishMidRow = isStandardStyle && mode == KeyboardMode.ENGLISH && rIdx == 2 && row.size == 9
+            val rowUsableW = if (centerEnglishMidRow) usableW * 0.9f else usableW
+            var cursorX = if (centerEnglishMidRow) contentLeft + usableW * 0.05f else contentLeft
             val top = kbTop + rIdx * rowH + keyGapPx / 2f
             val bottom = kbTop + (rIdx + 1) * rowH - keyGapPx / 2f
 
             row.forEach { key ->
-                val cellW = usableW * (key.weight / totalWeight)
+                val cellW = rowUsableW * (key.weight / totalWeight)
                 val rect = RectF(cursorX + keyGapPx / 2f, top, cursorX + cellW - keyGapPx / 2f, bottom)
                 keyRects.add(KeyRect(key, rect))
                 cursorX += cellW
@@ -1718,6 +1812,43 @@ class FlickKeyboardView @JvmOverloads constructor(
         canvas.drawCircle(cx + eyeOffsetX, cy - eyeOffsetY, eyeR, iconFillPaint)
         smileArcRect.set(cx - r * 0.45f, cy - r * 0.15f, cx + r * 0.45f, cy + r * 0.55f)
         canvas.drawArc(smileArcRect, 15f, 150f, false, iconStrokePaint)
+    }
+
+    private fun drawShiftArrowIcon(canvas: Canvas, rect: RectF, tintColor: Int, capsLock: Boolean) {
+        val cx = rect.centerX()
+        val cy = rect.centerY() - if (capsLock) 1.5f * density else 0f
+        val halfHead = (minOf(rect.width(), rect.height()) * 0.24f).coerceIn(6.5f * density, 9.5f * density)
+        val stemHalf = halfHead * 0.42f
+        val topY = cy - halfHead * 0.85f
+        val wingY = cy + halfHead * 0.12f
+        val baseY = cy + halfHead * 0.78f
+
+        shiftArrowPath.reset()
+        shiftArrowPath.moveTo(cx, topY)
+        shiftArrowPath.lineTo(cx + halfHead, wingY)
+        shiftArrowPath.lineTo(cx + stemHalf, wingY)
+        shiftArrowPath.lineTo(cx + stemHalf, baseY)
+        shiftArrowPath.lineTo(cx - stemHalf, baseY)
+        shiftArrowPath.lineTo(cx - stemHalf, wingY)
+        shiftArrowPath.lineTo(cx - halfHead, wingY)
+        shiftArrowPath.close()
+
+        iconStrokePaint.color = tintColor
+        canvas.drawPath(shiftArrowPath, iconStrokePaint)
+        if (capsLock) {
+            iconFillPaint.color = tintColor
+            val barW = halfHead * 1.1f
+            val barTop = baseY + 2.4f * density
+            canvas.drawRoundRect(
+                cx - barW / 2f,
+                barTop,
+                cx + barW / 2f,
+                barTop + 2f * density,
+                1f * density,
+                1f * density,
+                iconFillPaint
+            )
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -1860,7 +1991,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
 
         val kbClipTop = topInset + suggestionBarHeightPx + 2f * density
-        val needsKeyClip = (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) && numberRowProgress < 0.999f
+        val needsKeyClip = !isStandardStyle && (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) && numberRowProgress < 0.999f
         if (needsKeyClip) {
             canvas.save()
             canvas.clipRect(0f, kbClipTop, width.toFloat(), height.toFloat())
@@ -1886,10 +2017,10 @@ class FlickKeyboardView @JvmOverloads constructor(
                 isReleasing -> 1f - 0.045f * releaseAnimProgress
                 else -> 1f
             }
-            val slideX = if (activePs != null && activePs.keyRect.key.role == KeyRole.CHARACTER) {
+            val slideX = if (!isStandardStyle && activePs != null && activePs.keyRect.key.role == KeyRole.CHARACTER) {
                 (activePs.flickDx * 0.14f).coerceIn(-3.5f * density, 3.5f * density)
             } else 0f
-            val slideY = if (activePs != null && activePs.keyRect.key.role == KeyRole.CHARACTER) {
+            val slideY = if (!isStandardStyle && activePs != null && activePs.keyRect.key.role == KeyRole.CHARACTER) {
                 (activePs.flickDy * 0.14f).coerceIn(-2.5f * density, 4.5f * density)
             } else 0f
             val needsTransform = pressScale < 0.999f || abs(slideX) > 0.1f || abs(slideY) > 0.1f || isAnimNumRowKey
@@ -1961,10 +2092,13 @@ class FlickKeyboardView @JvmOverloads constructor(
 
             if (kr.key.role == KeyRole.EMOJI_TOGGLE) {
                 drawEmojiOutlineIcon(canvas, kr.rect, if (isBlueActiveKey) Color.WHITE else topCharPaint.color)
+            } else if (kr.key.role == KeyRole.SHIFT) {
+                val shiftTint = if (standardShift != ShiftState.OFF) Color.parseColor("#3B82F6") else topCharPaint.color
+                drawShiftArrowIcon(canvas, kr.rect, shiftTint, standardShift == ShiftState.CAPS)
             } else if (isBlueActiveKey) {
                 val y = kr.rect.centerY() - (enterTextPaint.descent() + enterTextPaint.ascent()) / 2f
                 canvas.drawText(kr.key.top, kr.rect.centerX(), y, enterTextPaint)
-            } else if (kr.key.bottom != null && kr.key.role == KeyRole.CHARACTER) {
+            } else if (!isStandardStyle && kr.key.bottom != null && kr.key.role == KeyRole.CHARACTER) {
                 val topY = kr.rect.top + kr.rect.height() * 0.41f - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
                 val botY = kr.rect.top + kr.rect.height() * 0.77f - (bottomCharPaint.descent() + bottomCharPaint.ascent()) / 2f
                 if (flickProg > 0.05f) {
@@ -1993,14 +2127,33 @@ class FlickKeyboardView @JvmOverloads constructor(
                     val y = kr.rect.centerY() - (enterTextPaint.descent() + enterTextPaint.ascent()) / 2f
                     val cursorLabel = if (isEnglishAppLang) "◀   Cursor   ▶" else "◀   ទស្សន៍ទ្រនិច   ▶"
                     canvas.drawText(cursorLabel, kr.rect.centerX(), y, enterTextPaint)
+                } else if (isStandardStyle) {
+                    val spaceLabel = if (isEnglishEffective()) "English (US)" else "ខ្មែរយូនីកូដ"
+                    val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
+                    val savedSize = topCharPaint.textSize
+                    val savedAlpha = topCharPaint.alpha
+                    topCharPaint.textSize = savedSize * 0.76f
+                    val sy = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
+                    canvas.drawText(spaceLabel, kr.rect.centerX(), sy, topCharPaint)
+                    topCharPaint.alpha = (savedAlpha * 0.65f).toInt().coerceIn(0, 255)
+                    val arrowInset = 13f * density
+                    canvas.drawText("‹", kr.rect.left + arrowInset, sy, topCharPaint)
+                    canvas.drawText("›", kr.rect.right - arrowInset, sy, topCharPaint)
+                    topCharPaint.alpha = savedAlpha
+                    topCharPaint.textSize = savedSize
                 } else {
                     val spaceLabel = if (isEnglishEffective()) "Space" else "ដកឃ្លា"
                     val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
                     canvas.drawText(spaceLabel, kr.rect.centerX(), y, topCharPaint)
                 }
             } else {
+                val label = if (isStandardStyle && kr.key.role == KeyRole.CHARACTER) {
+                    KhmerFlickLayout.formatStandardKeyLabel(kr.key.top)
+                } else {
+                    kr.key.top
+                }
                 val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
-                canvas.drawText(kr.key.top, kr.rect.centerX(), y, topCharPaint)
+                canvas.drawText(label, kr.rect.centerX(), y, topCharPaint)
             }
 
             if (isAnimNumRowKey) {
@@ -2118,6 +2271,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
 
         if (key.role == KeyRole.CHARACTER) {
+            if (isStandardStyle) {
+                return DragState.TAP
+            }
             if (ps.dragState == DragState.SWIPE_DELETE ||
                 (ps.dragState != DragState.FLICK_DOWN && dx < -swipeDeleteStartPx && abs(dx) > abs(dy) * 1.25f)
             ) {
@@ -2142,7 +2298,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             return DragState.TAP
         }
 
-        if ((key.role == KeyRole.SPACE_LEFT_PUNCT || key.role == KeyRole.SPACE_RIGHT_PUNCT) && key.bottom != null) {
+        if (!isStandardStyle && (key.role == KeyRole.SPACE_LEFT_PUNCT || key.role == KeyRole.SPACE_RIGHT_PUNCT) && key.bottom != null) {
             if (ps.dragState == DragState.FLICK_UP && dy < -flickReleaseThresholdPx) {
                 return DragState.FLICK_UP
             }
@@ -2162,17 +2318,18 @@ class FlickKeyboardView @JvmOverloads constructor(
         val dy = ps.lastY - ps.downY
         when (ps.keyRect.key.role) {
             KeyRole.CHARACTER -> {
+                val topLabel = if (isStandardStyle) KhmerFlickLayout.formatStandardKeyLabel(ps.keyRect.key.top) else ps.keyRect.key.top
                 when (ps.dragState) {
                     DragState.SWIPE_DELETE -> showPreview(ps.keyRect, "⌫", isAccent = false, glideDx = dx, glideDy = dy)
                     DragState.SWIPE_RIGHT -> showPreview(ps.keyRect, "!@#", isAccent = true, glideDx = dx, glideDy = dy)
                     DragState.FLICK_DOWN -> showPreview(
                         ps.keyRect,
-                        ps.keyRect.key.bottom ?: ps.keyRect.key.top,
+                        ps.keyRect.key.bottom ?: topLabel,
                         isAccent = true,
                         glideDx = dx,
                         glideDy = dy
                     )
-                    else -> showPreview(ps.keyRect, ps.keyRect.key.top, isAccent = false, glideDx = dx, glideDy = dy)
+                    else -> showPreview(ps.keyRect, topLabel, isAccent = false, glideDx = dx, glideDy = dy)
                 }
             }
             KeyRole.SPACE_LEFT_PUNCT, KeyRole.SPACE_RIGHT_PUNCT -> {
@@ -2233,13 +2390,13 @@ class FlickKeyboardView @JvmOverloads constructor(
         if (ps.longPressHandled) return
 
         val finalState = evaluateDragState(ps, upX, upY, isRelease = true)
-        if (finalState == DragState.SWIPE_DELETE || ps.deletedSteps > 0) {
+        if (!isStandardStyle && (finalState == DragState.SWIPE_DELETE || ps.deletedSteps > 0)) {
             if (ps.deletedSteps == 0) {
                 listener?.onBackspace()
             }
             return
         }
-        if (finalState == DragState.SWIPE_RIGHT) {
+        if (!isStandardStyle && finalState == DragState.SWIPE_RIGHT) {
             mode = if (mode == KeyboardMode.SYMBOLS) previousLang else {
                 previousLang = if (mode == KeyboardMode.ENGLISH) KeyboardMode.ENGLISH else KeyboardMode.KHMER
                 KeyboardMode.SYMBOLS
@@ -2251,11 +2408,42 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         when (ps.keyRect.key.role) {
             KeyRole.CHARACTER -> {
-                val out = if (finalState == DragState.FLICK_DOWN) ps.keyRect.key.bottom ?: ps.keyRect.key.top else ps.keyRect.key.top
+                val out = if (!isStandardStyle && finalState == DragState.FLICK_DOWN) {
+                    ps.keyRect.key.bottom ?: ps.keyRect.key.top
+                } else {
+                    ps.keyRect.key.top
+                }
                 listener?.onCommitText(out)
+                if (isStandardStyle && standardShift == ShiftState.ON) {
+                    standardShift = ShiftState.OFF
+                    buildLayoutRects()
+                }
+            }
+            KeyRole.SHIFT -> {
+                val now = System.currentTimeMillis()
+                standardShift = when (standardShift) {
+                    ShiftState.OFF -> {
+                        lastShiftTapMs = now
+                        ShiftState.ON
+                    }
+                    ShiftState.ON -> {
+                        if (now - lastShiftTapMs < 360L) ShiftState.CAPS else ShiftState.OFF
+                    }
+                    ShiftState.CAPS -> ShiftState.OFF
+                }
+                requestLayout()
+                buildLayoutRects()
+            }
+            KeyRole.SYM_PAGE_TOGGLE -> {
+                standardSymPage = if (standardSymPage == 1) 2 else 1
+                buildLayoutRects()
             }
             KeyRole.SPACE_LEFT_PUNCT, KeyRole.SPACE_RIGHT_PUNCT -> {
-                val out = if (finalState == DragState.FLICK_UP) ps.keyRect.key.bottom ?: ps.keyRect.key.top else ps.keyRect.key.top
+                val out = if (!isStandardStyle && finalState == DragState.FLICK_UP) {
+                    ps.keyRect.key.bottom ?: ps.keyRect.key.top
+                } else {
+                    ps.keyRect.key.top
+                }
                 listener?.onCommitText(out)
             }
             KeyRole.SPACE_CENTER -> {
@@ -2269,6 +2457,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         if (mode != KeyboardMode.SYMBOLS && mode != KeyboardMode.EMOJI) {
                             mode = nextLang
                         }
+                        standardShift = ShiftState.OFF
                         requestLayout()
                         buildLayoutRects()
                     }
@@ -2293,6 +2482,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     if (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) {
                         previousLang = mode
                     }
+                    standardSymPage = 1
                     KeyboardMode.SYMBOLS
                 }
                 requestLayout()
@@ -2360,7 +2550,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             repeatHandler.postDelayed(longPressSpaceCursorRunnable, 290L)
             dismissPreview()
         } else if (hit.key.role == KeyRole.CHARACTER) {
-            showPreview(hit, hit.key.top, isAccent = false)
+            val previewChar = if (isStandardStyle) KhmerFlickLayout.formatStandardKeyLabel(hit.key.top) else hit.key.top
+            showPreview(hit, previewChar, isAccent = false)
         } else {
             dismissPreview()
         }
@@ -2535,7 +2726,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                 val x = event.getX(idx)
                 val y = event.getY(idx)
                 val handled = handleKeyDownPointer(pid, x, y, event.eventTime, event)
-                if (event.pointerCount == 2 &&
+                if (!isStandardStyle &&
+                    event.pointerCount == 2 &&
                     mode != KeyboardMode.SYMBOLS &&
                     mode != KeyboardMode.EMOJI &&
                     pointerStates.size == 2
@@ -3210,7 +3402,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         })
 
-        val popupW = (242 * density).toInt()
+        val maxAvailW = (width - paddingLeft - paddingRight - 12f * density).toInt().coerceAtLeast((180 * density).toInt())
+        val popupW = (242 * density).toInt().coerceAtMost(maxAvailW)
         container.measure(
             MeasureSpec.makeMeasureSpec(popupW, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
@@ -3223,7 +3416,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         val loc = IntArray(2)
         getLocationInWindow(loc)
-        val x = (loc[0] + kr.rect.left).toInt().coerceIn(8, (width - popupW - 8).coerceAtLeast(8))
+        val screenW = resources.displayMetrics.widthPixels
+        val x = (loc[0] + kr.rect.left).toInt().coerceIn(8, (screenW - popupW - 8).coerceAtLeast(8))
         val y = (loc[1] + kr.rect.top - popupH - 8f * density).toInt().coerceAtLeast(8)
         popup.showAtLocation(this, Gravity.NO_GRAVITY, x, y)
         themePopup = popup
@@ -3279,78 +3473,28 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
 
         val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        val defaultTabIds = listOf("clipboard", "saved", "sound", "size")
-        val defaultToggleIds = listOf("sound", "vibration", "autospell", "numrow")
+        val defaultTabIds = listOf("clipboard", "saved", "sound", "size", "mode")
 
-        val tabOrder = prefs.getString("settings_tab_order_v2", null)
+        val tabOrder = prefs.getString("settings_tab_order_v3", null)
             ?.split(",")
             ?.filter { it in defaultTabIds }
             ?.toMutableList()
             ?.takeIf { it.size == defaultTabIds.size }
             ?: defaultTabIds.toMutableList()
 
-        val toggleOrder = prefs.getString("quick_toggle_order", null)
-            ?.split(",")
-            ?.filter { it in defaultToggleIds }
-            ?.toMutableList()
-            ?.takeIf { it.size == defaultToggleIds.size }
-            ?: defaultToggleIds.toMutableList()
-
-        val hiddenToggles = prefs.getStringSet("quick_toggle_hidden", emptySet()).orEmpty().toMutableSet()
-
         fun saveSettingsOrder() {
             prefs.edit()
-                .putString("settings_tab_order_v2", tabOrder.joinToString(","))
-                .putString("quick_toggle_order", toggleOrder.joinToString(","))
-                .putStringSet("quick_toggle_hidden", hiddenToggles.toSet())
+                .putString("settings_tab_order_v3", tabOrder.joinToString(","))
                 .apply()
         }
 
         val isEn = isEnglishAppLang
         fun tabLabel(id: String): String = when (id) {
-            "clipboard" -> if (isEn) "Clipboard" else "ក្តារតម្បៀត"
+            "clipboard" -> if (isEn) "Clip" else "ក្តារតម្បៀត"
             "saved" -> if (isEn) "Saved" else "រក្សាទុក"
             "sound" -> if (isEn) "Sound" else "សំឡេង"
-            else -> if (isEn) "Size" else "ទំហំ"
-        }
-
-        fun toggleLabel(id: String): String = when (id) {
-            "sound" -> if (isEn) "Key Sound" else "សំឡេងចុច"
-            "vibration" -> if (isEn) "Vibration" else "ញ័រពេលចុច"
-            "autospell" -> if (isEn) "Auto-Spell EN" else "កែអក្សរអង់គ្លេស"
-            else -> if (isEn) "Number Row" else "ជួរលេខ"
-        }
-
-        fun toggleState(id: String): Boolean = when (id) {
-            "sound" -> soundEnabled
-            "vibration" -> vibrationEnabled
-            "autospell" -> englishAutoSpell
-            else -> showNumberRow
-        }
-
-        fun flipToggle(id: String) {
-            when (id) {
-                "sound" -> {
-                    val next = !soundEnabled
-                    setSoundEnabled(next)
-                    listener?.onSoundEnabledChanged(next)
-                }
-                "vibration" -> {
-                    val next = !vibrationEnabled
-                    setVibrationEnabled(next)
-                    listener?.onVibrationEnabledChanged(next)
-                }
-                "autospell" -> {
-                    val next = !englishAutoSpell
-                    setEnglishAutoSpellEnabled(next)
-                    listener?.onEnglishAutoSpellChanged(next)
-                }
-                "numrow" -> {
-                    val next = !showNumberRow
-                    setNumberRowVisible(next, animate = true)
-                    listener?.onNumberRowVisibleChanged(next)
-                }
-            }
+            "size" -> if (isEn) "Size" else "ទំហំ"
+            else -> if (isEn) "Mode" else "ទម្រង់"
         }
 
         val isDark = isDarkSurfaceTheme
@@ -3394,7 +3538,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            val pad = (10 * density).toInt()
+            val pad = (9 * density).toInt()
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(rootBgHex))
@@ -3404,7 +3548,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             elevation = 14f * density
         }
 
-        var activeTabId: String? = null
+        var activeTabId: String = "mode"
         var isEditMode = false
 
         val topBar = LinearLayout(context).apply {
@@ -3417,18 +3561,18 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         val editBtn = TextView(context).apply {
             text = "✎"
-            textSize = 14f
+            textSize = 13f
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (34 * density).toInt()).apply {
-                marginStart = (4 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (32 * density).toInt()).apply {
+                marginStart = (3 * density).toInt()
             }
         }
         val closeBtn = TextView(context).apply {
             text = "✕"
-            textSize = 14f
+            textSize = 13f
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (34 * density).toInt()).apply {
-                marginStart = (4 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (32 * density).toInt()).apply {
+                marginStart = (3 * density).toInt()
             }
             setTextColor(textMain)
             setOnClickListener { settingsPopup?.dismiss() }
@@ -3437,47 +3581,37 @@ class FlickKeyboardView @JvmOverloads constructor(
         topBar.addView(editBtn)
         topBar.addView(closeBtn)
 
-        val quickToggleContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = (6 * density).toInt()
-                bottomMargin = (4 * density).toInt()
-            }
-        }
         val bodyContainer = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
                 1f
-            )
+            ).apply {
+                topMargin = (6 * density).toInt()
+            }
         }
         val bodyList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         bodyContainer.addView(bodyList)
 
-        fun buildQuickToggle(id: String, marginEndPx: Int, renderAll: () -> Unit): LinearLayout {
-            val isOn = toggleState(id)
+        lateinit var renderAll: () -> Unit
+
+        fun buildSwitchPill(title: String, isOn: Boolean, marginEndPx: Int, onClick: () -> Unit): LinearLayout {
             val pillRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, (34 * density).toInt(), 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, (36 * density).toInt(), 1f).apply {
                     marginEnd = marginEndPx
                 }
                 setPadding((8 * density).toInt(), 0, (7 * density).toInt(), 0)
                 background = GradientDrawable().apply {
                     setColor(cardFill)
-                    cornerRadius = 9f * density
+                    cornerRadius = 10f * density
                 }
-                setOnClickListener {
-                    flipToggle(id)
-                    renderAll()
-                }
+                setOnClickListener { onClick() }
             }
             pillRow.addView(TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                text = toggleLabel(id)
+                text = title
                 textSize = 11f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -3500,46 +3634,6 @@ class FlickKeyboardView @JvmOverloads constructor(
             return pillRow
         }
 
-        lateinit var renderAll: () -> Unit
-
-        fun renderQuickToggles() {
-            quickToggleContainer.removeAllViews()
-            if (isEditMode || activeTabId != null) {
-                quickToggleContainer.visibility = View.GONE
-                return
-            }
-            val visibleIds = toggleOrder.filter { !hiddenToggles.contains(it) }
-            if (visibleIds.isEmpty()) {
-                quickToggleContainer.visibility = View.GONE
-                return
-            }
-            quickToggleContainer.visibility = View.VISIBLE
-            var idx = 0
-            while (idx < visibleIds.size) {
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        if (idx > 0) topMargin = (5 * density).toInt()
-                    }
-                }
-                val firstId = visibleIds[idx]
-                val secondId = visibleIds.getOrNull(idx + 1)
-                row.addView(buildQuickToggle(firstId, (5 * density).toInt()) { renderAll() })
-                if (secondId != null) {
-                    row.addView(buildQuickToggle(secondId, 0) { renderAll() })
-                } else {
-                    row.addView(View(context).apply {
-                        layoutParams = LinearLayout.LayoutParams(0, (34 * density).toInt(), 1f)
-                    })
-                }
-                quickToggleContainer.addView(row)
-                idx += 2
-            }
-        }
-
         fun addSliderControl(
             title: String,
             valueLabel: String,
@@ -3556,12 +3650,12 @@ class FlickKeyboardView @JvmOverloads constructor(
             header.addView(TextView(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 text = title
-                textSize = 12.5f
+                textSize = 12f
                 setTextColor(textMain)
             })
             val valTv = TextView(context).apply {
                 text = valueLabel
-                textSize = 12f
+                textSize = 11.5f
                 setTextColor(Color.parseColor(accentHex))
             }
             header.addView(valTv)
@@ -3609,11 +3703,11 @@ class FlickKeyboardView @JvmOverloads constructor(
             tabOrder.forEachIndexed { idx, tabId ->
                 val selected = !isEditMode && tabId == activeTabId
                 tabBar.addView(TextView(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, (34 * density).toInt(), 1f).apply {
-                        if (idx < tabOrder.size - 1) marginEnd = (4 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(0, (32 * density).toInt(), 1f).apply {
+                        if (idx < tabOrder.size - 1) marginEnd = (3 * density).toInt()
                     }
                     text = tabLabel(tabId)
-                    textSize = 10.5f
+                    textSize = if (isFloatingMode) 9.5f else 10f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
@@ -3625,7 +3719,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
                     setOnClickListener {
                         isEditMode = false
-                        activeTabId = if (activeTabId == tabId) null else tabId
+                        activeTabId = tabId
                         if (activeTabId == "clipboard") {
                             val latestClip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                                 ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
@@ -3644,7 +3738,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                 cornerRadius = 9f * density
             }
 
-            renderQuickToggles()
             bodyList.removeAllViews()
 
             if (isEditMode) {
@@ -3652,13 +3745,13 @@ class FlickKeyboardView @JvmOverloads constructor(
                     text = if (isEn) "Reorder Tabs (Left → Right)" else "រៀបចំលំដាប់ផ្ទាំង (ឆ្វេង → ស្ដាំ)"
                     textSize = 11.5f
                     setTextColor(subText)
-                    setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+                    setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
                 })
                 tabOrder.forEachIndexed { idx, id ->
                     val row = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (5 * density).toInt())
+                        setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -3692,132 +3785,47 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
 
                 bodyList.addView(TextView(context).apply {
-                    text = if (isEn) "Quick Toggles (Reorder & Show/Hide)" else "ប៊ូតុងរហ័ស (រៀបចំ & បង្ហាញ/លាក់)"
-                    textSize = 11.5f
-                    setTextColor(subText)
-                    setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
-                })
-                toggleOrder.forEachIndexed { idx, id ->
-                    val visible = !hiddenToggles.contains(id)
-                    val row = LinearLayout(context).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (5 * density).toInt())
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { bottomMargin = (4 * density).toInt() }
-                        background = GradientDrawable().apply {
-                            setColor(cardFill)
-                            cornerRadius = 8f * density
-                        }
-                    }
-                    row.addView(TextView(context).apply {
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        text = toggleLabel(id)
-                        textSize = 12f
-                        setTextColor(textMain)
-                        alpha = if (visible) 1f else 0.55f
-                    })
-                    row.addView(makeReorderButton(
-                        if (isEn) (if (visible) "Show" else "Hide") else (if (visible) "បង្ហាញ" else "លាក់"),
-                        true,
-                        if (visible) accentHex else "#94A3B8",
-                        Color.WHITE
-                    ) {
-                        if (visible) hiddenToggles.add(id) else hiddenToggles.remove(id)
-                        saveSettingsOrder()
-                        renderAll()
-                    })
-                    row.addView(makeReorderButton("▲", idx > 0, reorderBgHex, textMain) {
-                        val tmp = toggleOrder[idx - 1]
-                        toggleOrder[idx - 1] = toggleOrder[idx]
-                        toggleOrder[idx] = tmp
-                        saveSettingsOrder()
-                        renderAll()
-                    })
-                    row.addView(makeReorderButton("▼", idx < toggleOrder.size - 1, reorderBgHex, textMain) {
-                        val tmp = toggleOrder[idx + 1]
-                        toggleOrder[idx + 1] = toggleOrder[idx]
-                        toggleOrder[idx] = tmp
-                        saveSettingsOrder()
-                        renderAll()
-                    })
-                    bodyList.addView(row)
-                }
-
-                bodyList.addView(TextView(context).apply {
                     text = if (isEn) "Reset to Default" else "កំណត់ឡើងវិញតាមដើម"
                     textSize = 12f
                     gravity = Gravity.CENTER
                     setTextColor(Color.parseColor("#DC2626"))
-                    setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                    setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
                     setOnClickListener {
                         tabOrder.clear()
                         tabOrder.addAll(defaultTabIds)
-                        toggleOrder.clear()
-                        toggleOrder.addAll(defaultToggleIds)
-                        hiddenToggles.clear()
                         saveSettingsOrder()
                         renderAll()
                     }
                 })
-            } else if (activeTabId == null) {
-                bodyList.addView(TextView(context).apply {
-                    text = if (isEn) {
-                        "Tap Clipboard, Saved, Sound, or Size above.\nHold Spacebar & slide left/right to move cursor."
-                    } else {
-                        "ចុចលើ ក្តារតម្បៀត រក្សាទុក សំឡេង ឬ ទំហំ ខាងលើ។\nសង្កត់ដកឃ្លាឱ្យជាប់ រួចអូសឆ្វេង/ស្ដាំ ដើម្បីផ្លាស់ទីទស្សន៍ទ្រនិច។"
-                    }
-                    textSize = 11.5f
-                    gravity = Gravity.CENTER
-                    setTextColor(subText)
-                    setPadding((10 * density).toInt(), (18 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
-                })
             } else {
-                val tabHeader = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding((4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
-                }
-                tabHeader.addView(TextView(context).apply {
-                    text = if (isEn) "← Back" else "← ត្រឡប់"
-                    textSize = 11.5f
-                    setTextColor(Color.parseColor(accentHex))
-                    setPadding((6 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
-                    setOnClickListener {
-                        activeTabId = null
-                        renderAll()
-                    }
-                })
-                tabHeader.addView(TextView(context).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    text = when (activeTabId) {
-                        "clipboard" -> if (isEn) "Saved Clipboard (${clipboardHistory.size})" else "ក្តារតម្បៀតបានរក្សាទុក (${clipboardHistory.size})"
-                        "saved" -> if (isEn) "Saved Words (${listener?.getSavedWords()?.size ?: 0})" else "ពាក្យបានរក្សាទុក (${listener?.getSavedWords()?.size ?: 0})"
-                        "sound" -> if (isEn) "Key Sound" else "សំឡេងចុច"
-                        else -> if (isEn) "Keyboard Size" else "ទំហំក្តារចុច"
-                    }
-                    textSize = 12f
-                    setTextColor(subText)
-                })
-                if (activeTabId == "clipboard" && clipboardHistory.isNotEmpty()) {
-                    tabHeader.addView(TextView(context).apply {
-                        text = if (isEn) "Clear All" else "សម្អាតទាំងអស់"
-                        textSize = 11.5f
-                        setTextColor(Color.parseColor("#DC2626"))
-                        setPadding((6 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
-                        setOnClickListener {
-                            clipboardHistory.clear()
-                            saveClipboardHistory()
-                            renderAll()
-                        }
-                    })
-                }
-                bodyList.addView(tabHeader)
-
                 when (activeTabId) {
                 "clipboard" -> {
+                    val clipHead = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding((4 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
+                    }
+                    clipHead.addView(TextView(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        text = if (isEn) "Saved Clipboard (${clipboardHistory.size})" else "ក្តារតម្បៀតបានរក្សាទុក (${clipboardHistory.size})"
+                        textSize = 12f
+                        setTextColor(subText)
+                    })
+                    if (clipboardHistory.isNotEmpty()) {
+                        clipHead.addView(TextView(context).apply {
+                            text = if (isEn) "Clear All" else "សម្អាតទាំងអស់"
+                            textSize = 11.5f
+                            setTextColor(Color.parseColor("#DC2626"))
+                            setPadding((6 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
+                            setOnClickListener {
+                                clipboardHistory.clear()
+                                saveClipboardHistory()
+                                renderAll()
+                            }
+                        })
+                    }
+                    bodyList.addView(clipHead)
+
                     if (clipboardHistory.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
                             text = if (isEn) {
@@ -3827,7 +3835,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             }
                             textSize = 12.5f
                             gravity = Gravity.CENTER
-                            setPadding((12 * density).toInt(), (28 * density).toInt(), (12 * density).toInt(), (16 * density).toInt())
+                            setPadding((12 * density).toInt(), (24 * density).toInt(), (12 * density).toInt(), (16 * density).toInt())
                             setTextColor(subText)
                         })
                     } else {
@@ -3874,6 +3882,31 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
                 "saved" -> {
                     val saved = listener?.getSavedWords().orEmpty()
+                    val savedHead = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding((4 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
+                    }
+                    savedHead.addView(TextView(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        text = if (isEn) "Saved Words (${saved.size})" else "ពាក្យបានរក្សាទុក (${saved.size})"
+                        textSize = 12f
+                        setTextColor(subText)
+                    })
+                    if (saved.isNotEmpty()) {
+                        savedHead.addView(TextView(context).apply {
+                            text = if (isEn) "Clear All" else "សម្អាតទាំងអស់"
+                            textSize = 11.5f
+                            setTextColor(Color.parseColor("#DC2626"))
+                            setPadding((6 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
+                            setOnClickListener {
+                                listener?.onClearSavedWords()
+                                renderAll()
+                            }
+                        })
+                    }
+                    bodyList.addView(savedHead)
+
                     if (saved.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
                             text = if (isEn) {
@@ -3886,16 +3919,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                             setTextColor(subText)
                         })
                     } else {
-                        bodyList.addView(TextView(context).apply {
-                            text = if (isEn) "Clear All Saved Words" else "លុបពាក្យរក្សាទុកទាំងអស់"
-                            textSize = 12.5f
-                            setTextColor(Color.parseColor("#DC2626"))
-                            setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
-                            setOnClickListener {
-                                listener?.onClearSavedWords()
-                                renderAll()
-                            }
-                        })
                         saved.forEach { w ->
                             val row = LinearLayout(context).apply {
                                 orientation = LinearLayout.HORIZONTAL
@@ -3923,6 +3946,39 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
                 }
                 "sound" -> {
+                    val switchRow = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = (7 * density).toInt() }
+                    }
+                    switchRow.addView(
+                        buildSwitchPill(
+                            if (isEn) "Key Sound" else "សំឡេងចុច",
+                            soundEnabled,
+                            (5 * density).toInt()
+                        ) {
+                            val next = !soundEnabled
+                            setSoundEnabled(next)
+                            listener?.onSoundEnabledChanged(next)
+                            renderAll()
+                        }
+                    )
+                    switchRow.addView(
+                        buildSwitchPill(
+                            if (isEn) "Vibration" else "ញ័រពេលចុច",
+                            vibrationEnabled,
+                            0
+                        ) {
+                            val next = !vibrationEnabled
+                            setVibrationEnabled(next)
+                            listener?.onVibrationEnabledChanged(next)
+                            renderAll()
+                        }
+                    )
+                    bodyList.addView(switchRow)
+
                     val profiles = KeyboardSoundProfile.entries
                     var idx = 0
                     while (idx < profiles.size) {
@@ -4028,7 +4084,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         listener?.onVibrationStrengthChanged(nextStr)
                     }
                 }
-                else -> {
+                "size" -> {
                     addSliderControl(
                         if (isEn) "Keyboard Height" else "កម្ពស់ក្តារចុច",
                         "${(keyHeightScale * 100).toInt()}%",
@@ -4064,7 +4120,109 @@ class FlickKeyboardView @JvmOverloads constructor(
                         setKeyTextScale(nextText)
                         listener?.onKeyTextScaleChanged(nextText)
                     }
+                }
+                else -> {
+                    val activeStyle = listener?.getKeyboardStyleMode() ?: keyboardStyleMode
+                    bodyList.addView(TextView(context).apply {
+                        text = if (isEn) "Choose Keyboard Mode" else "ជ្រើសរើសទម្រង់ក្តារចុច"
+                        textSize = 12f
+                        setTextColor(subText)
+                        setPadding((4 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (8 * density).toInt())
+                    })
+
+                    fun buildModeCard(
+                        title: String,
+                        subtitle: String,
+                        selected: Boolean,
+                        onSelect: () -> Unit
+                    ): LinearLayout {
+                        return LinearLayout(context).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                bottomMargin = (6 * density).toInt()
+                            }
+                            setPadding((11 * density).toInt(), (9 * density).toInt(), (11 * density).toInt(), (9 * density).toInt())
+                            background = GradientDrawable().apply {
+                                setColor(if (selected) Color.parseColor(accentHex) else cardFill)
+                                cornerRadius = 11f * density
+                            }
+                            setOnClickListener { onSelect() }
+                            addView(TextView(context).apply {
+                                text = if (selected) "✓  $title" else title
+                                textSize = 13f
+                                setTextColor(if (selected) Color.WHITE else textMain)
+                            })
+                            addView(TextView(context).apply {
+                                text = subtitle
+                                textSize = 10.5f
+                                setPadding(0, (3 * density).toInt(), 0, 0)
+                                setTextColor(if (selected) Color.parseColor("#DBEAFE") else subText)
+                            })
+                        }
                     }
+
+                    bodyList.addView(
+                        buildModeCard(
+                            "Standard Keyboard",
+                            if (isEn) "5-row tap layout · Shift & 1/2 symbols" else "ក្តារចុចស្តង់ដារ · មាន Shift និងផ្ទាំងសញ្ញា 1/2",
+                            activeStyle == KeyboardStyleMode.STANDARD
+                        ) {
+                            settingsPopup?.dismiss()
+                            listener?.onKeyboardStyleModeChanged(KeyboardStyleMode.STANDARD)
+                        }
+                    )
+                    bodyList.addView(
+                        buildModeCard(
+                            "Gesture Keyboard",
+                            if (isEn) "Dual-character flick keyboard · Tap or flick down" else "ក្តារចុចអូស · ចុចលើ ឬអូសចុះក្រោម",
+                            activeStyle == KeyboardStyleMode.GESTURE
+                        ) {
+                            settingsPopup?.dismiss()
+                            listener?.onKeyboardStyleModeChanged(KeyboardStyleMode.GESTURE)
+                        }
+                    )
+                    bodyList.addView(
+                        buildModeCard(
+                            "Floating Keyboard",
+                            if (isEn) "Movable floating keyboard with 4-corner resize" else "ក្តារចុចអណ្តែត · អូសផ្លាស់ទី និងពង្រីកជ្រុង ៤",
+                            activeStyle == KeyboardStyleMode.FLOATING
+                        ) {
+                            settingsPopup?.dismiss()
+                            listener?.onKeyboardStyleModeChanged(KeyboardStyleMode.FLOATING)
+                        }
+                    )
+
+                    if (activeStyle == KeyboardStyleMode.FLOATING) {
+                        bodyList.addView(TextView(context).apply {
+                            text = if (isEn) {
+                                "Drag the bottom handle to move. Drag any of the 4 corners to resize."
+                            } else {
+                                "អូសសញ្ញាខាងក្រោមដើម្បីប្ដូរទីតាំង · អូសជ្រុងទាំង ៤ ដើម្បីពង្រីក/បង្រួម។"
+                            }
+                            textSize = 11f
+                            setTextColor(subText)
+                            setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (8 * density).toInt())
+                        })
+                        bodyList.addView(TextView(context).apply {
+                            text = if (isEn) "↺  Reset Position & Size" else "↺  កំណត់ទីតាំង និងទំហំឡើងវិញ"
+                            textSize = 12f
+                            gravity = Gravity.CENTER
+                            setTextColor(Color.parseColor(accentHex))
+                            setPadding((10 * density).toInt(), (9 * density).toInt(), (10 * density).toInt(), (9 * density).toInt())
+                            background = GradientDrawable().apply {
+                                setColor(cardFill)
+                                cornerRadius = 10f * density
+                            }
+                            setOnClickListener {
+                                listener?.onResetFloatingBounds()
+                                settingsPopup?.dismiss()
+                            }
+                        })
+                    }
+                }
                 }
             }
         }
@@ -4075,13 +4233,13 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
 
         root.addView(topBar)
-        root.addView(quickToggleContainer)
         root.addView(bodyContainer)
         renderAll()
 
-        val popupW = (width - paddingLeft - paddingRight - 16f * density).toInt().coerceAtLeast(240)
-        val availH = (height - suggestionBarHeightPx - paddingTop - paddingBottom - 8f * density).toInt()
-        val popupH = availH.coerceIn((235 * density).toInt(), (315 * density).toInt())
+        val availW = (width - paddingLeft - paddingRight - 10f * density).toInt()
+        val popupW = availW.coerceAtLeast((224 * density).toInt())
+        val availH = (height - suggestionBarHeightPx - paddingTop - paddingBottom - 6f * density).toInt()
+        val popupH = availH.coerceIn((180 * density).toInt(), (315 * density).toInt())
         val popup = PopupWindow(root, popupW, popupH, false).apply {
             isTouchable = true
             isOutsideTouchable = true
@@ -4089,11 +4247,14 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         val loc = IntArray(2)
         getLocationInWindow(loc)
+        val screenW = resources.displayMetrics.widthPixels
+        val popupX = (loc[0] + paddingLeft + (width - paddingLeft - paddingRight - popupW) / 2)
+            .coerceIn(4, (screenW - popupW - 4).coerceAtLeast(4))
         popup.showAtLocation(
             this,
             Gravity.NO_GRAVITY,
-            loc[0] + paddingLeft + (8 * density).toInt(),
-            (loc[1] + paddingTop + suggestionBarHeightPx + 4f * density).toInt()
+            popupX,
+            (loc[1] + paddingTop + suggestionBarHeightPx + 3f * density).toInt()
         )
         settingsPopup = popup
     }

@@ -9,8 +9,9 @@
 - **Swipe Spacebar Left / Right**: Instant language switch (`ខ្មែរ` ↔ `ENGLISH`).
 - **Swipe Across Keyboard Surface**: Drag left across the keyboard to delete one character per swipe.
 - **Double-Tap Spacebar Fast**: Saves the last typed word into your personal dictionary (`SharedPreferences`).
-- **English Dictionary & Auto-Spell**: Built-in English spell checking and auto-correction on Space/punctuation.
+- **English Dictionary**: Built-in English word suggestions from a compact + 125,000+ word dictionary.
 - **Auto-Return Home Layer**: Closing the keyboard while in Symbols or Emoji automatically returns to the main letter layer on reopen.
-- **Keyboard Sound Selection (`សំឡេង`)**: Choose between **iOS (iPhone)**, **One UI 7+**, **Gboard**, and **System** key sounds with adjustable volume.
+- **Keyboard Sound Selection (`សំឡេង`)**: Choose between **iOS (iPhone)**, **One UI 7+**, **Gboard**, and **System** key sounds with Key Sound & Vibration toggles inside.
+- **3 Keyboard Modes (`ទម្រង់`)**: Switch between **Standard Keyboard** (5-row tap layout + Shift + 1/2 & 2/2 Symbols), **Gesture Keyboard** (dual-character flick), and **Floating Keyboard** (drag bottom handle, 4-corner resize, Samsung One UI animations).
 - **In-Place Updates**: Bundles a fixed `app/debug.keystore` so every APK build keeps the exact same signing certificate without relying on cache.
-- **Customizable Settings (`⚙` + `✎`)**: Equal-sized tabs (`Clipboard`, `រក្សាទុក`, `សំឡេង`, `ទំហំ`) & quick toggles with Edit/Reorder mode, plus Height, Key Corner Radius, and Key Text Size sliders.
+- **Customizable Settings (`⚙`)**: Equal-sized tabs (`Clipboard`, `រក្សាទុក`, `សំឡេង`, `ទំហំ`, `ទម្រង់`) with Height, Key Corner Radius, and Key Text Size sliders.

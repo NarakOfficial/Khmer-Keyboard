@@ -1781,8 +1781,8 @@ class MainActivity : AppCompatActivity() {
                 • Double-tap Space quickly = Save last typed word
                 • Swipe left across keyboard = Delete 1 character
                 • Open App or tap Palette button = Switch Themes, set Photo/GIF, Crop/Zoom & customize top/bottom key text colors per theme
-                • Auto-Spell English = Full 125,000+ word dictionary
-                • Tap ⚙ on suggestion bar = Settings, Clipboard, Sound, Vibration & Size
+                • Two-finger swipe up/down = Show or hide the Number Row
+                • Tap ⚙ on suggestion bar = Clipboard, Saved, Sound & Vibration, Size, and Keyboard Mode (Standard Keyboard, Gesture Keyboard, Floating Keyboard)
             """.trimIndent()
         } else {
             """
@@ -1794,8 +1794,8 @@ class MainActivity : AppCompatActivity() {
                 • ចុចលឿនលើដកឃ្លា ២ដង = រក្សាទុកពាក្យដែលបានវាយ
                 • អូសលើផ្ទៃក្តារចុចទៅឆ្វេង = លុបអក្សរ ១ តួ
                 • បើកកម្មវិធី ឬចុចប៊ូតុងពណ៌ = ប្តូរផ្ទៃ, ដាក់រូបភាព/រូបចលនា, កាត់/ពង្រីក និងពណ៌អក្សរលើ/ក្រោមតាមផ្ទៃនីមួយៗ
-                • កែអក្សរអង់គ្លេសស្វ័យប្រវត្តិ = វចនានុក្រមពេញ 125,000+ ពាក្យ
-                • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = ការកំណត់, ក្តារតម្បៀតខ្ទាស់, សំឡេង, រំញ័រ និងទំហំ
+                • អូសម្រាមដៃ ២ ចុះ/ឡើង = បិទ ឬបើកជួរលេខ
+                • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = ក្តារតម្បៀតខ្ទាស់, រក្សាទុក, សំឡេង & រំញ័រ, ទំហំ និងទម្រង់ក្តារចុច (Standard Keyboard, Gesture Keyboard, Floating Keyboard)
             """.trimIndent()
         }
 

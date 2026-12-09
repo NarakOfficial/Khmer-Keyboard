@@ -167,8 +167,25 @@ enum class KeyboardSoundProfile(
     }
 }
 
+enum class KeyboardStyleMode(val id: String) {
+    STANDARD("standard"),
+    GESTURE("gesture"),
+    FLOATING("floating");
+
+    companion object {
+        fun fromId(id: String?, legacyFloating: Boolean = false): KeyboardStyleMode = when (id) {
+            "standard" -> STANDARD
+            "gesture" -> GESTURE
+            "floating" -> FLOATING
+            else -> if (legacyFloating) FLOATING else GESTURE
+        }
+    }
+}
+
 enum class KeyRole {
     CHARACTER,
+    SHIFT,
+    SYM_PAGE_TOGGLE,
     SYMBOLS_TOGGLE,
     EMOJI_TOGGLE,
     SPACE_LEFT_PUNCT,
@@ -195,6 +212,101 @@ data class EmojiCategory(
 )
 
 object KhmerFlickLayout {
+
+    fun formatStandardKeyLabel(ch: String): String {
+        if (ch.length == 1) {
+            val code = ch[0].code
+            if ((code in 0x17B6..0x17D3) || code == 0x17DD) {
+                return "\u25CC$ch"
+            }
+        }
+        return ch
+    }
+
+    private fun stdKeys(prefix: String, chars: List<String>): List<DualFlickKey> =
+        chars.mapIndexed { idx, ch -> DualFlickKey("${prefix}_$idx", ch) }
+
+    private val stdKhmerUnshifted0 = stdKeys("sk_u0", listOf("៍", "័", "៏", "៌", "៎", "់", "៉", "៊", "ឥ", "ឲ"))
+    private val stdKhmerUnshifted1 = stdKeys("sk_u1", listOf("ឆ", "ឹ", "េ", "រ", "ត", "យ", "ុ", "ិ", "ោ", "ផ"))
+    private val stdKhmerUnshifted2 = stdKeys("sk_u2", listOf("ា", "ស", "ដ", "ថ", "ង", "ហ", "្", "ក", "ល", "ើ"))
+    private val stdKhmerUnshifted3 = stdKeys("sk_u3", listOf("ឋ", "ខ", "ច", "វ", "ប", "ន", "ម", "ៗ"))
+
+    private val stdKhmerShifted0 = stdKeys("sk_s0", listOf("ឦ", "ឧ", "ឩ", "ឪ", "ឫ", "ឭ", "ឮ", "ឯ", "ឰ", "ឱ"))
+    private val stdKhmerShifted1 = stdKeys("sk_s1", listOf("ឈ", "ឺ", "ែ", "ឬ", "ទ", "ួ", "ូ", "ី", "ៅ", "ភ"))
+    private val stdKhmerShifted2 = stdKeys("sk_s2", listOf("ឿ", "ៃ", "ឌ", "ធ", "អ", "ះ", "ញ", "គ", "ឡ", "ៈ"))
+    private val stdKhmerShifted3 = stdKeys("sk_s3", listOf("ឍ", "ឃ", "ជ", "ៀ", "ព", "ណ", "ំ", "៕"))
+
+    private val stdEnDigits = stdKeys("se_d", listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"))
+    private val stdEnLower1 = stdKeys("se_l1", listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"))
+    private val stdEnLower2 = stdKeys("se_l2", listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"))
+    private val stdEnLower3 = stdKeys("se_l3", listOf("z", "x", "c", "v", "b", "n", "m"))
+
+    private val stdEnUpper1 = stdKeys("se_u1", listOf("Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"))
+    private val stdEnUpper2 = stdKeys("se_u2", listOf("A", "S", "D", "F", "G", "H", "J", "K", "L"))
+    private val stdEnUpper3 = stdKeys("se_u3", listOf("Z", "X", "C", "V", "B", "N", "M"))
+
+    private val stdSym1_1 = stdKeys("ss1_1", listOf("+", "×", "÷", "=", "/", "_", "<", ">", "[", "]"))
+    private val stdSym1_2 = stdKeys("ss1_2", listOf("!", "@", "#", "$", "%", "^", "&", "*", "(", ")"))
+    private val stdSym1_3 = stdKeys("ss1_3", listOf("-", "'", "\"", ":", ";", ",", "?"))
+
+    private val stdSym2_1 = stdKeys("ss2_1", listOf("\u0060", "~", "\\", "|", "{", "}", "€", "£", "¥", "₩"))
+    private val stdSym2_2 = stdKeys("ss2_2", listOf("°", "•", "○", "●", "□", "■", "♠", "♡", "◇", "♣"))
+    private val stdSym2_3 = stdKeys("ss2_3", listOf("☆", "▪", "¤", "《", "》", "¡", "¿"))
+
+    fun standardKhmerRows(shifted: Boolean): List<List<DualFlickKey>> {
+        val r3Core = if (shifted) stdKhmerShifted3 else stdKhmerUnshifted3
+        return listOf(
+            if (shifted) stdKhmerShifted0 else stdKhmerUnshifted0,
+            if (shifted) stdKhmerShifted1 else stdKhmerUnshifted1,
+            if (shifted) stdKhmerShifted2 else stdKhmerUnshifted2,
+            buildList {
+                add(DualFlickKey("std_shift_kh", "⇧", role = KeyRole.SHIFT, weight = 1.15f))
+                addAll(r3Core)
+                add(DualFlickKey("std_del_kh", "⌫", role = KeyRole.BACKSPACE, weight = 1.15f))
+            }
+        )
+    }
+
+    fun standardEnglishRows(shifted: Boolean): List<List<DualFlickKey>> {
+        val r3Core = if (shifted) stdEnUpper3 else stdEnLower3
+        return listOf(
+            stdEnDigits,
+            if (shifted) stdEnUpper1 else stdEnLower1,
+            if (shifted) stdEnUpper2 else stdEnLower2,
+            buildList {
+                add(DualFlickKey("std_shift_en", "⇧", role = KeyRole.SHIFT, weight = 1.45f))
+                addAll(r3Core)
+                add(DualFlickKey("std_del_en", "⌫", role = KeyRole.BACKSPACE, weight = 1.45f))
+            }
+        )
+    }
+
+    fun standardSymbolRows(page: Int): List<List<DualFlickKey>> {
+        val isPage1 = page != 2
+        val r3Core = if (isPage1) stdSym1_3 else stdSym2_3
+        return listOf(
+            stdEnDigits,
+            if (isPage1) stdSym1_1 else stdSym2_1,
+            if (isPage1) stdSym1_2 else stdSym2_2,
+            buildList {
+                add(DualFlickKey("std_sym_page", if (isPage1) "1/2" else "2/2", role = KeyRole.SYM_PAGE_TOGGLE, weight = 1.45f))
+                addAll(r3Core)
+                add(DualFlickKey("std_del_sym", "⌫", role = KeyRole.BACKSPACE, weight = 1.45f))
+            }
+        )
+    }
+
+    fun standardBottomRow(mode: KeyboardMode, previousLang: KeyboardMode = KeyboardMode.KHMER): List<DualFlickKey> {
+        val isEn = mode == KeyboardMode.ENGLISH ||
+            ((mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) && previousLang == KeyboardMode.ENGLISH)
+        return listOf(
+            DualFlickKey("std_act_sym", if (mode == KeyboardMode.SYMBOLS) "ABC" else "!#1", role = KeyRole.SYMBOLS_TOGGLE, weight = 1.45f),
+            DualFlickKey("std_comma", ",", role = KeyRole.SPACE_LEFT_PUNCT, weight = 1.0f),
+            DualFlickKey("std_space", if (isEn) "English (US)" else "ខ្មែរយូនីកូដ", "\u200B", role = KeyRole.SPACE_CENTER, weight = 5.1f),
+            DualFlickKey("std_period", if (mode == KeyboardMode.KHMER) "។" else ".", role = KeyRole.SPACE_RIGHT_PUNCT, weight = 1.0f),
+            DualFlickKey("std_enter", "↵", role = KeyRole.ENTER, weight = 1.45f)
+        )
+    }
 
     val khmerNumberRow: List<DualFlickKey> = listOf(
         DualFlickKey("n1", "១", "!"),
