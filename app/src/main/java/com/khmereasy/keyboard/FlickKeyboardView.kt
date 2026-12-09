@@ -3190,8 +3190,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         val h = (52 * density).toInt()
         val offsetX = (glideDx * 0.35f).coerceIn(-10f * density, 10f * density)
         val offsetY = (glideDy * 0.28f).coerceIn(-8f * density, 12f * density)
-        val x = (loc[0] + kr.rect.centerX() - w / 2f + offsetX).toInt().coerceIn(8, (width - w - 8).coerceAtLeast(8))
-        val y = (loc[1] + kr.rect.top - h - 6f * density + offsetY).toInt()
+        val windowW = rootView?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val x = (loc[0] + kr.rect.centerX() - w / 2f + offsetX).toInt().coerceIn(8, (windowW - w - 8).coerceAtLeast(8))
+        val y = (loc[1] + kr.rect.top - h - 6f * density + offsetY).toInt().coerceAtLeast(4)
 
         tv.pivotX = w / 2f
         tv.pivotY = h.toFloat()
@@ -3529,8 +3530,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         val loc = IntArray(2)
         getLocationInWindow(loc)
-        val screenW = resources.displayMetrics.widthPixels
-        val x = (loc[0] + kr.rect.left).toInt().coerceIn(8, (screenW - popupW - 8).coerceAtLeast(8))
+        val windowW = rootView?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val x = (loc[0] + kr.rect.left).toInt().coerceIn(8, (windowW - popupW - 8).coerceAtLeast(8))
         val y = (loc[1] + kr.rect.top - popupH - 8f * density).toInt().coerceAtLeast(8)
         popup.showAtLocation(this, Gravity.NO_GRAVITY, x, y)
         themePopup = popup
@@ -4356,15 +4357,18 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         val loc = IntArray(2)
         getLocationInWindow(loc)
-        val screenW = resources.displayMetrics.widthPixels
+        val windowW = rootView?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val windowH = rootView?.height?.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val popupX = (loc[0] + paddingLeft + (width - paddingLeft - paddingRight - popupW) / 2)
-            .coerceIn(4, (screenW - popupW - 4).coerceAtLeast(4))
+            .coerceIn(4, (windowW - popupW - 4).coerceAtLeast(4))
+        val popupY = (loc[1] + paddingTop + suggestionBarHeightPx + 3f * density).toInt()
+            .coerceIn(4, (windowH - popupH - 4).coerceAtLeast(4))
         settingsPopup = popup
         popup.showAtLocation(
             this,
             Gravity.NO_GRAVITY,
             popupX,
-            (loc[1] + paddingTop + suggestionBarHeightPx + 3f * density).toInt()
+            popupY
         )
         invalidate()
     }
