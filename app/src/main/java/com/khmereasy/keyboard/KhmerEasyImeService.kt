@@ -1408,8 +1408,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
         val cleaned = before.trimEnd { it.isWhitespace() || it == '\u200B' }
         val lastWord = cleaned.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
-        if (lastWord.isNotEmpty()) {
-            customWords.add(lastWord)
+        if (lastWord.isNotEmpty() && customWords.add(lastWord)) {
             recordWordUsage(lastWord, 2)
             val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
             prefs.edit().putStringSet("custom_words", customWords.toSet()).apply()

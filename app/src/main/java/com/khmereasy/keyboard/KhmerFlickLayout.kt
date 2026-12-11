@@ -105,54 +105,75 @@ enum class KeyboardSoundProfile(
     val labelEn: String,
     val descEn: String
 ) {
-    ONEUI8(
-        "oneui8",
-        "សំឡេង One UI (2026)",
-        "សំឡេងចុចទន់ស្រទន់ដើម",
-        "Samsung One UI (2026)",
-        "Original Galaxy soft sine tap"
+    SAMSUNG_ONEUI8(
+        "samsung_oneui8",
+        "Samsung One UI 8",
+        "សំឡេងទន់ដើម Galaxy S25/S26",
+        "Samsung One UI 8",
+        "Original Galaxy S25/S26 soft sine"
     ),
-    IOS18(
-        "ios18",
-        "សំឡេង iOS (2026)",
-        "សំឡេងចុចច្បាស់បែបដើម",
-        "iOS (iPhone 2026)",
-        "Original iPhone crisp Tock click"
+    SAMSUNG_ONEUI6(
+        "samsung_oneui6",
+        "Samsung One UI 6",
+        "សំឡេងដើម Galaxy ស្រាលទន់",
+        "Samsung One UI 6",
+        "Warm rounded Galaxy S24 tap"
     ),
-    GBOARD(
-        "gboard",
-        "សំឡេង Pixel",
-        "សំឡេងចុចស្អាតទំនើប",
-        "Gboard (Pixel)",
-        "Clean matte Pixel tap"
+    SAMSUNG_GALAXY_S(
+        "samsung_galaxy_s",
+        "Samsung Galaxy ដើម",
+        "សំឡេងទឹកថ្លា Classic Galaxy",
+        "Samsung Galaxy Classic",
+        "Classic Galaxy S glass ripple tick"
     ),
-    MECHANICAL(
-        "mechanical",
-        "ក្តារចុចមេកានិច",
-        "សំឡេងគ្រាប់ចុចធ្ងន់ណែន",
-        "Mechanical Thock",
-        "Deep PBT creamy switch"
+    SAMSUNG_CUSHION(
+        "samsung_cushion",
+        "Samsung Cushion",
+        "សំឡេងស្រទន់ស្ងប់ស្ងាត់ Tab/Fold",
+        "Samsung Cushion",
+        "Muted gentle Galaxy Fold/Tab tap"
     ),
-    TYPEWRITER(
-        "typewriter",
-        "ម៉ាស៊ីនអង្គុលីលេខ",
-        "សំឡេងប៉ះលោហៈបុរាណ",
-        "Classic Typewriter",
-        "Crisp vintage metallic strike"
+    IPHONE_TOCK(
+        "iphone_tock",
+        "iPhone iOS 18",
+        "សំឡេង Tock ច្បាស់ដើម iPhone",
+        "iPhone Tock (iOS 18)",
+        "Original iPhone Tock.caf click"
     ),
-    WATERDROP(
-        "waterdrop",
-        "ដំណក់ទឹក",
-        "សំឡេងដំណក់ទឹកស្រាល",
-        "Water Drop",
-        "Soft liquid droplet blip"
+    IPHONE_PRO(
+        "iphone_pro",
+        "iPhone 16 Pro",
+        "សំឡេងណែនស្រាល Titanium iOS",
+        "iPhone 16 Pro",
+        "Tight titanium chassis iOS click"
     ),
-    SYSTEM(
-        "system",
-        "សំឡេងប្រព័ន្ធទូរស័ព្ទ",
-        "សំឡេងលំនាំដើមរបស់ម៉ាស៊ីន",
-        "System Default",
-        "Device default key sound"
+    IPHONE_CLASSIC(
+        "iphone_classic",
+        "iPhone Classic",
+        "សំឡេងចុចស្រួយច្បាស់ iOS ដើម",
+        "iPhone Classic",
+        "Bright crisp classic iOS Tock"
+    ),
+    GBOARD_PIXEL(
+        "gboard_pixel",
+        "Gboard Pixel 9",
+        "សំឡេងចុចស្អាតទំនើប Google Pixel",
+        "Gboard (Pixel 9)",
+        "Clean matte Pixel 9 key tap"
+    ),
+    GBOARD_MATERIAL(
+        "gboard_material",
+        "Gboard Material",
+        "សំឡេងមូលទន់ Android 15",
+        "Gboard Material",
+        "Rounded soft Android 15 click"
+    ),
+    GBOARD_AOSP(
+        "gboard_aosp",
+        "Gboard AOSP ដើម",
+        "សំឡេង KeypressStandard ដើម",
+        "Gboard AOSP Classic",
+        "Original Android KeypressStandard"
     );
 
     fun label(isEn: Boolean): String = if (isEn) labelEn else labelKm
@@ -160,9 +181,10 @@ enum class KeyboardSoundProfile(
 
     companion object {
         fun fromId(id: String?): KeyboardSoundProfile = when (id) {
-            "oneui8", "oneui7" -> ONEUI8
-            "ios18", "ios" -> IOS18
-            else -> entries.firstOrNull { it.id == id } ?: ONEUI8
+            "oneui8", "oneui7", "samsung_oneui8" -> SAMSUNG_ONEUI8
+            "ios18", "ios", "iphone_tock" -> IPHONE_TOCK
+            "gboard", "gboard_pixel" -> GBOARD_PIXEL
+            else -> entries.firstOrNull { it.id == id } ?: SAMSUNG_ONEUI8
         }
     }
 }
@@ -1138,7 +1160,7 @@ object KhmerFlickLayout {
                     .thenByDescending { if (customWords.contains(it)) 1 else 0 }
                     .thenByDescending { wordFreq[it] ?: 0 }
                     .thenBy { indexMap[it] ?: 0 }
-            ).take(4)
+            ).take(18)
         }
 
         if (mode == KeyboardMode.ENGLISH) {
@@ -1150,7 +1172,7 @@ object KhmerFlickLayout {
             val curatedPrefix = rank(pool.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) })
             out.addAll(curatedPrefix)
 
-            if (out.size < 4 && fullDictReady) {
+            if (out.size < 18 && fullDictReady) {
                 val words = fullDictWords
                 val startIdx = binarySearchPrefix(words, lower)
                 val fullMatches = ArrayList<String>(16)
@@ -1169,12 +1191,12 @@ object KhmerFlickLayout {
                 for (cand in sortedFull) {
                     if (out.none { it.equals(cand, ignoreCase = true) }) {
                         out.add(cand)
-                        if (out.size >= 4) break
+                        if (out.size >= 18) break
                     }
                 }
             }
 
-            if (out.size < 4 && prefix.length >= 2) {
+            if (out.size < 18 && prefix.length >= 2) {
                 val maxD = if (prefix.length <= 4) 1 else 2
                 val fuzzyPool = (pool + collectFullDictFuzzyCandidates(lower, maxD)).distinct()
                 val fuzzy = fuzzyPool
@@ -1192,11 +1214,11 @@ object KhmerFlickLayout {
                 for (cand in fuzzy) {
                     if (out.none { it.equals(cand, ignoreCase = true) }) {
                         out.add(cand)
-                        if (out.size >= 4) break
+                        if (out.size >= 18) break
                     }
                 }
             }
-            return out.distinct().take(4)
+            return out.distinct().take(18)
         }
 
         val freqKhKeys = wordFreq.keys.filter { k -> k.none { it in 'a'..'z' || it in 'A'..'Z' } }
