@@ -106,182 +106,100 @@ enum class KeyboardSoundProfile(
     val labelEn: String,
     val descEn: String
 ) {
-    // 10 Samsung Galaxy Keyboard sounds
-    SAMSUNG_ONEUI8(
-        "samsung_oneui8",
+    // 5 Samsung Galaxy Keyboard sounds modeled on Samsung_Keyboard_sound.mp3
+    SAMSUNG_ORIGINAL(
+        "samsung_original",
         false,
-        "Galaxy One UI 8",
-        "សំឡេងទន់ទំនើប Galaxy S26/S25",
-        "Galaxy One UI 8",
-        "Modern Galaxy S26/S25 soft sine"
+        "Samsung Original",
+        "គំរូសំឡេង Samsung ដើម (MP3)",
+        "Samsung Original",
+        "Authentic Samsung reference click"
     ),
-    SAMSUNG_S25_ULTRA(
-        "samsung_s25_ultra",
+    SAMSUNG_DEEP_SOFT(
+        "samsung_deep_soft",
         false,
-        "Galaxy S25 Ultra",
-        "សំឡេងណែនស្អាត Matte Flagship",
-        "Galaxy S25 Ultra",
-        "Refined titanium matte tap"
+        "Samsung ទន់ជ្រៅ",
+        "សំឡេងឈើធ្ងន់ទន់ ស្ងាត់ល្អ",
+        "Samsung Soft Deep",
+        "Warm deep cushioned knock"
     ),
-    SAMSUNG_S24(
-        "samsung_s24",
+    SAMSUNG_CRYSTAL(
+        "samsung_crystal",
         false,
-        "Galaxy S24 (UI 6)",
-        "សំឡេងមូលកក់ក្ដៅ One UI 6",
-        "Galaxy S24 (UI 6)",
-        "Warm rounded One UI 6 tap"
+        "Samsung កញ្ចក់ថ្លា",
+        "សំឡេងភ្លឺស្រួយ ខ្ពស់ច្បាស់",
+        "Samsung Crystal",
+        "Bright high crystalline tap"
     ),
-    SAMSUNG_S23(
-        "samsung_s23",
+    SAMSUNG_MECHANICAL(
+        "samsung_mechanical",
         false,
-        "Galaxy S23 (UI 5)",
-        "សំឡេងស្រាលស្អាត Studio",
-        "Galaxy S23 (UI 5)",
-        "Crisp light One UI 5 tap"
+        "Samsung មេកានិច",
+        "សំឡេងណែនដៃ បែបមេកានិច",
+        "Samsung Tactile Pop",
+        "Punchy switch snap + thock"
     ),
-    SAMSUNG_Z_FOLD(
-        "samsung_z_fold",
+    SAMSUNG_WATERDROP(
+        "samsung_waterdrop",
         false,
-        "Galaxy Z Fold",
-        "សំឡេងស្ងប់ទន់អេក្រង់បត់",
-        "Galaxy Z Fold",
-        "Muted dual-chassis soft thud"
-    ),
-    SAMSUNG_Z_FLIP(
-        "samsung_z_flip",
-        false,
-        "Galaxy Z Flip",
-        "សំឡេងរហ័សស្អាត Pocket Flip",
-        "Galaxy Z Flip",
-        "Snappy compact clamshell tap"
-    ),
-    SAMSUNG_TAB_S(
-        "samsung_tab_s",
-        false,
-        "Galaxy Tab S",
-        "សំឡេងធំទូលាយ Tablet",
-        "Galaxy Tab S",
-        "Wide hollow slate key resonance"
-    ),
-    SAMSUNG_NOTE(
-        "samsung_note",
-        false,
-        "Galaxy Note ដើម",
-        "សំឡេងច្បាស់បុរាណ Galaxy Note",
-        "Galaxy Note Classic",
-        "Clean crisp classic Note pop"
-    ),
-    SAMSUNG_RIPPLE(
-        "samsung_ripple",
-        false,
-        "Galaxy S Ripple",
+        "Samsung តំណក់ទឹក",
         "សំឡេងតំណក់ទឹក Nature UX",
-        "Galaxy S Ripple",
-        "Classic Galaxy S glass ripple"
+        "Samsung Water Drop",
+        "Classic rising droplet pop"
     ),
-    SAMSUNG_TOUCHWIZ(
-        "samsung_touchwiz",
-        false,
-        "Galaxy TouchWiz",
-        "សំឡេងភ្លឺច្បាស់ Samsung ដើម",
-        "Galaxy TouchWiz",
-        "Bright retro Samsung chime pop"
-    ),
-    // 10 iPhone Keyboard sounds
-    IPHONE_17_PRO(
-        "iphone_17_pro",
+    // 5 iPhone Keyboard sounds modeled on iphone_Keyboard_sound.mp3
+    IPHONE_ORIGINAL(
+        "iphone_original",
         true,
-        "iPhone 17 Pro",
-        "សំឡេង Tock ណែនទំនើប iOS 19",
-        "iPhone 17 Pro",
-        "Tight unibody acoustic Tock"
+        "iPhone Original Tock",
+        "គំរូសំឡេង iPhone ដើម (MP3)",
+        "iPhone Original Tock",
+        "Authentic iPhone Tock reference"
     ),
-    IPHONE_16_PRO(
-        "iphone_16_pro",
+    IPHONE_DEEP_THOCK(
+        "iphone_deep_thock",
         true,
-        "iPhone 16 Pro",
-        "សំឡេង Titanium ច្បាស់ iOS 18",
-        "iPhone 16 Pro",
-        "Original Titanium frame Tock"
+        "iPhone ធ្ងន់ណែន",
+        "សំឡេង Tock ធ្ងន់ ប្រអប់ឈើ",
+        "iPhone Heavy Thock",
+        "Deep heavy unibody thock"
     ),
-    IPHONE_15_PRO(
-        "iphone_15_pro",
+    IPHONE_CRISP_AIR(
+        "iphone_crisp_air",
         true,
-        "iPhone 15 Pro",
-        "សំឡេងធម្មជាតិស្អាត iOS 17",
-        "iPhone 15 Pro",
-        "Natural clean iOS 17 click"
+        "iPhone ស្រួយរហ័ស",
+        "សំឡេងខ្លីស្រួយ ច្បាស់រហ័ស",
+        "iPhone Ultra Crisp",
+        "Razor-tight sharp micro tick"
     ),
-    IPHONE_14_PRO(
-        "iphone_14_pro",
+    IPHONE_CREAMY_SOFT(
+        "iphone_creamy_soft",
         true,
-        "iPhone 14 Pro",
-        "សំឡេងប៉ះខ្លាំងល្មម Punchy",
-        "iPhone 14 Pro",
-        "Punchy glass-back Tock.caf"
+        "iPhone មូលស្រទន់",
+        "សំឡេងមូលទន់ មិនរំខាន",
+        "iPhone Creamy Soft",
+        "Smooth silicone-damped pop"
     ),
-    IPHONE_13(
-        "iphone_13",
+    IPHONE_CLASSIC_RETRO(
+        "iphone_classic_retro",
         true,
-        "iPhone 13 (iOS 15)",
-        "សំឡេងភ្លឺស្រួយ Apple Glass",
-        "iPhone 13 (iOS 15)",
-        "Bright snappy iOS 15 click"
-    ),
-    IPHONE_11(
-        "iphone_11",
-        true,
-        "iPhone 11 Liquid",
-        "សំឡេងកក់ក្ដៅរាងក្រាស់ iOS",
-        "iPhone 11 Liquid",
-        "Warm fuller aluminum iOS tap"
-    ),
-    IPHONE_X(
-        "iphone_x",
-        true,
-        "iPhone X (iOS 11)",
-        "សំឡេង Tock.caf ល្បីដើម",
-        "iPhone X (iOS 11)",
-        "Iconic classic iPhone X Tock"
-    ),
-    IPHONE_8(
-        "iphone_8",
-        true,
-        "iPhone 8 Classic",
-        "សំឡេងចុចស្រួយច្បាស់ iOS ដើម",
-        "iPhone 8 Classic",
-        "Sharp classic home-era Tock"
-    ),
-    IPHONE_SOFT(
-        "iphone_soft",
-        true,
-        "iPhone Soft Quiet",
-        "សំឡេង Tock ស្រាលស្ងាត់ពេលយប់",
-        "iPhone Soft Quiet",
-        "Hushed gentle late-night Tock"
-    ),
-    IPAD_PRO(
-        "ipad_pro",
-        true,
-        "iPad Pro Apple",
-        "សំឡេងទូលាយបែប iPadOS",
-        "iPad Pro Apple",
-        "Spacious resonant iPadOS Tock"
+        "iPhone បុរាណច្បាស់",
+        "សំឡេងចុចពីរោះ បែបបុរាណ",
+        "iPhone Classic Retro",
+        "Crisp dual-pulse classic click"
     );
 
     fun label(isEn: Boolean): String = if (isEn) labelEn else labelKm
     fun desc(isEn: Boolean): String = if (isEn) descEn else descKm
 
     companion object {
-        fun fromId(id: String?): KeyboardSoundProfile = when (id) {
-            "oneui8", "oneui7", "samsung_oneui8" -> SAMSUNG_ONEUI8
-            "samsung_oneui6" -> SAMSUNG_S24
-            "samsung_galaxy_s" -> SAMSUNG_RIPPLE
-            "samsung_cushion" -> SAMSUNG_Z_FOLD
-            "ios18", "ios", "iphone_tock" -> IPHONE_16_PRO
-            "iphone_pro" -> IPHONE_15_PRO
-            "iphone_classic" -> IPHONE_8
-            else -> entries.firstOrNull { it.id == id } ?: SAMSUNG_ONEUI8
+        fun fromId(id: String?): KeyboardSoundProfile {
+            val hit = entries.firstOrNull { it.id == id }
+            if (hit != null) return hit
+            if (id != null && (id.startsWith("iphone_") || id.startsWith("ipad_") || id.startsWith("ios"))) {
+                return IPHONE_ORIGINAL
+            }
+            return SAMSUNG_ORIGINAL
         }
     }
 }
@@ -1488,8 +1406,22 @@ object KhmerFlickLayout {
         wordFreq: Map<String, Int> = emptyMap(),
         bigramFreq: Map<String, Int> = emptyMap()
     ): List<String> {
+        if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) return emptyList()
         val isEn = mode == KeyboardMode.ENGLISH
-        val trimmedEnd = textBeforeCursor.trimEnd { it.isWhitespace() || it == '\u200B' }
+        val currentLine = textBeforeCursor.substringAfterLast('
+')
+        val trimmedEnd = currentLine.trimEnd { it.isWhitespace() || it == '\u200B' }
+        if (trimmedEnd.isEmpty() || trimmedEnd.last() in setOf('.', '?', '!', '។', '៕', ',', ':', ';', '(', '[', '"', '«')) {
+            return emptyList()
+        }
+
+        val lastTokenRaw = trimmedEnd.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
+        val prevWord = cleanWordToken(lastTokenRaw)
+        if (prevWord.isEmpty() || !isValidLearnableWord(prevWord)) {
+            return emptyList()
+        }
+        val prevLower = prevWord.lowercase()
+
         val out = ArrayList<String>(14)
         val seen = HashSet<String>(24)
 
@@ -1500,23 +1432,6 @@ object KhmerFlickLayout {
                 out.add(clean)
             }
         }
-
-        if (trimmedEnd.isEmpty() || trimmedEnd.last() in setOf('.', '?', '!', '។', '\n')) {
-            val starters = if (isEn) englishSentenceStarters else khmerSentenceStarters
-            starters.forEach(::pushNext)
-            customWords
-                .filter { w ->
-                    isValidLearnableWord(w) &&
-                        if (isEn) w.any { it in 'a'..'z' || it in 'A'..'Z' } else w.any { it.code in 0x1780..0x17DC }
-                }
-                .take(6)
-                .forEach(::pushNext)
-            return out.take(14)
-        }
-
-        val lastTokenRaw = trimmedEnd.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
-        val prevWord = cleanWordToken(lastTokenRaw)
-        val prevLower = prevWord.lowercase()
 
         // 1. User-learned bigram transitions
         bigramFreq.entries
@@ -1533,27 +1448,26 @@ object KhmerFlickLayout {
             (nextWordBigramsKm[prevWord] ?: nextWordBigramsKm[prevLower])?.forEach(::pushNext)
         }
 
-        // 3. Frequent valid user words & saved words
-        wordFreq.entries
-            .filter { (w, c) ->
-                c > 0 &&
+        // 3. Frequent valid user words & saved words (only after a recognized typed word)
+        if (out.isNotEmpty() || (wordFreq[prevWord] ?: 0) > 0 || (wordFreq[prevLower] ?: 0) > 0) {
+            wordFreq.entries
+                .filter { (w, c) ->
+                    c > 0 &&
+                        isValidLearnableWord(w) &&
+                        !w.equals(prevWord, ignoreCase = true) &&
+                        if (isEn) w.any { it in 'a'..'z' || it in 'A'..'Z' } else w.any { it.code in 0x1780..0x17DC }
+                }
+                .sortedByDescending { it.value }
+                .forEach { pushNext(it.key) }
+
+            customWords
+                .filter { w ->
                     isValidLearnableWord(w) &&
-                    !w.equals(prevWord, ignoreCase = true) &&
-                    if (isEn) w.any { it in 'a'..'z' || it in 'A'..'Z' } else w.any { it.code in 0x1780..0x17DC }
-            }
-            .sortedByDescending { it.value }
-            .forEach { pushNext(it.key) }
-
-        customWords
-            .filter { w ->
-                isValidLearnableWord(w) &&
-                    !w.equals(prevWord, ignoreCase = true) &&
-                    if (isEn) w.any { it in 'a'..'z' || it in 'A'..'Z' } else w.any { it.code in 0x1780..0x17DC }
-            }
-            .forEach(::pushNext)
-
-        val starters = if (isEn) englishSentenceStarters else khmerSentenceStarters
-        starters.filter { !it.equals(prevWord, ignoreCase = true) }.forEach(::pushNext)
+                        !w.equals(prevWord, ignoreCase = true) &&
+                        if (isEn) w.any { it in 'a'..'z' || it in 'A'..'Z' } else w.any { it.code in 0x1780..0x17DC }
+                }
+                .forEach(::pushNext)
+        }
 
         return out.take(14)
     }
@@ -1566,6 +1480,7 @@ object KhmerFlickLayout {
         bigramFreq: Map<String, Int> = emptyMap(),
         textBeforeCursor: String = prefix
     ): List<String> {
+        if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) return emptyList()
         if (prefix.isEmpty()) {
             return predictNextWords(textBeforeCursor, mode, customWords, wordFreq, bigramFreq)
         }

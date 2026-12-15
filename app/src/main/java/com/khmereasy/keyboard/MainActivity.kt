@@ -1783,7 +1783,7 @@ class MainActivity : AppCompatActivity() {
                 • Swipe left across keyboard = Delete 1 character
                 • Open App or tap Palette button = Switch Themes, set Photo/GIF, Crop/Zoom & customize top/bottom key text colors per theme
                 • Two-finger swipe up/down = Show or hide the Number Row
-                • Tap ⚙ on suggestion bar = Clipboard, Saved (tap '+ Save' to save a word), 20 Samsung & iPhone Sounds, Size, and Keyboard Mode
+                • Tap ⚙ on suggestion bar = Clipboard, Saved (tap '+ Save' to save a word), 10 Samsung (5) & iPhone (5) Sounds, Size, and Keyboard Mode
             """.trimIndent()
         } else {
             """
@@ -1797,7 +1797,7 @@ class MainActivity : AppCompatActivity() {
                 • អូសលើផ្ទៃក្តារចុចទៅឆ្វេង = លុបអក្សរ ១ តួ
                 • បើកកម្មវិធី ឬចុចប៊ូតុងពណ៌ = ប្តូរផ្ទៃ, ដាក់រូបភាព/រូបចលនា, កាត់/ពង្រីក និងពណ៌អក្សរលើ/ក្រោមតាមផ្ទៃនីមួយៗ
                 • អូសម្រាមដៃ ២ ចុះ/ឡើង = បិទ ឬបើកជួរលេខ
-                • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = ក្តារតម្បៀតខ្ទាស់, រក្សាទុក (ចុច '+ រក្សាទុក'), សំឡេង Samsung & iPhone ២០ជម្រើស, ទំហំ និងទម្រង់ក្តារចុច
+                • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = ក្តារតម្បៀតខ្ទាស់, រក្សាទុក (ចុច '+ រក្សាទុក'), សំឡេង Samsung (៥) & iPhone (៥), ទំហំ និងទម្រង់ក្តារចុច
             """.trimIndent()
         }
 

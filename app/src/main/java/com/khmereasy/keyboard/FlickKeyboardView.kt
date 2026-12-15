@@ -34,6 +34,7 @@ import android.os.VibratorManager
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.AttributeSet
+import android.util.Base64
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -113,7 +114,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var showNumberRow: Boolean = true
     private var zeroSpaceEnabled: Boolean = false
     private var soundEnabled: Boolean = true
-    private var soundProfile: KeyboardSoundProfile = KeyboardSoundProfile.SAMSUNG_ONEUI8
+    private var soundProfile: KeyboardSoundProfile = KeyboardSoundProfile.SAMSUNG_ORIGINAL
     private var soundVolume: Float = 0.75f
     private var vibrationEnabled: Boolean = true
     private var vibrationStrength: Float = 0.55f
@@ -1030,34 +1031,54 @@ class FlickKeyboardView @JvmOverloads constructor(
         performHapticFeedback(fb)
     }
 
+    private val samsungStdPcm: DoubleArray by lazy {
+        decodePcm16(
+            "AAAAAAAAAAABAAEA/////wIAAQABAAYABwABAP//AQD8//7/CQALAAcAAQD6//n//f/8//b/BwASAPf/7v8EAOz/8P9HAHkAhQCUAIUAigCfAI4AcgBPADkANwDp/5r/tf+N/xL/5f7i/vv+WP96/2//n//O/xAAXQBvAPwAzAG4AZgBGwL3AUYBOwH7ALH/0f6R/lr9RvyP/ET8SPsL+5z6Qfpo+zL9Cf9xARAEJAY0B8EHswgFCXQGAAJkAMcBzgBa/QD8eP2N/k/8hfnn+pz9p/5W/2H/aAKLCecKGQZyBngKhgZI+unyjvUJ+FT3iPez9Yzy4O//6uDpBvBR92v/AAeICv4NkhE1EiASQBJSEfgMhATO/Xb8uv7aAeACBwU9C80NJwkZBeMEqAAk9RvsAefa3HDTm9KL1KvZauV48mH/rw5XIBAzsUI0TDBQlE6oR3o8xC2XHC4KU/XY2kLA566DonCaQ6KRtQzKqeQDA2sa6SysP8hOR1Q5U2RSuExmPHUn5RCp9lfbb8MEsWWiuZq5oMSt17rBzU7mwf4cFtIqMDwpSapO2kyhRng+ky+EGRwMcQSI8HDd/Ndt03bO58xdzMzShN+Q67D27P6PB+UUWxsVF4kWqxvYGs0UUBJ2EQEMvgT+/w36P/NR9J73CPIE8ET4S/v3+c78BABoBfcJ3gZxBScIfQdvBS0CYf7B/lj+zvpK+vn7B/0m/rj9W/xS/dz+Yf4F/Wz8SP+dAx0Cg/6q/6UA3v+1//n+WAACAgQAw//BAdUBWAEyAFH/YQAZAUQBWQG6AScDvwJNAfIBvALTAqYB4/6n/TD9n/tL+jH5VPnj+lH7gftv/Cv9qv4yAD0AwwBUAoYCFALcAiIDawJSAQn/+/3X/tX+aP9IAKH/RADRAJ/+Qf3l/Zz+pf5C/kb/5wDiAIoALQHXAQQBWv+D/6EAbwC6/4b/tf+P/5H/gwAOAZMBdgLsAUkBJAEUAPz/0ABkAEv/Qv6B/a782ftd/KP99/6e/zj/GwGzA4QC2gG4A6wDBAJfAPv+kf6a/TL8n/yM/Sf9X/0S/8r/Of9Y/8z/r/8r//f+iv9q//f+a/8U/wD/8/9f/zj/yACDAQwCowK6AicDZAL8AAsB1QDT/4P/mv9f/9r+rP7B/sr+6f6N/rr+EgBxAGQAYgHQAXgBZgF4AT0BqACBAMcA1wCcANP/nv8dAH//Iv/z/yAAKQBtAEAATwB2AE0A5f+E/wkAWgCq/7z/EgBt/y3/WP/u/sP++/6e/mv+r/6c/m//yACcAPkATwLlAT8BZgHjAJcAYAC8/6D/LP9f/i/+4/3O/Sj+J/6C/kf/wv9rAA0BQQGsAUwCTQKKAdUArQCBAPH/uf8JAND/HP/z/ub+vP4s/47/dv/K/1cAWgA9AI0A0gB1ABoAPgBNACsADQADAGUAnABNAGkAvACdAIYAVADt/9P/vP+e/8r/6f8GACgA/P/w/woA9/8TADMAKgBgAGUADQAbAEcACQDS/9f/yv/D//H/EAD3/+7//f/8//r/9v/4/xIAHgAKABIAKgALAO3/EwAZAOf/7v8PAAgAAwD+////FAATAAAAAAAGAAMA/P/5//L/7//6//z/9/8CAAYA//8BAAIAAAAAAA=="
+        )
+    }
+
+    private val iphoneStdPcm: DoubleArray by lazy {
+        decodePcm16(
+            "AAD+//v/9f/w//D/9P/6////AgAEAAYAEQAdAB0AIAAgAAwAAQD4/9//0//O/8L/y//b/+D/6P/z//f/+v8SADAALgAgACgALAAmAB0AEgAIAO//4P/U/7P/qv/F/97/+f8OAA4ABwAbAD0AMAAnABIA1//+/wkAqP/X/wAAn//H//n/1f8gACkA4//1/9D/sf/e/wIASABmAIEArgBtAFYAPwAQAHYA/v/+/5wAffl66GjR67NenHCaoqXWslXFPdyT84gLACLvNFVErU5KU79S80wuQo0zMCIgD8f7iulN2R3M4sLivX69d8EvyS/UjOFo8Lj/IA4MG7MlIC1pMU4yjy8HKmYiAxlWDtoCavfA7EHjvtvZ1p7UONXJ2O3e+eZz8MX6KwUiDxIYNB8cJKEmlCYHJDQfZBgbEBQHzv2+9IXswOXO4A/ent1c3z3j5+jJ75X3vv+6B1QP4xWxGp8dZh4FHQ4amBW+DyIJIAIL+3b03u5/6mrn6eVj5o7oC+zZ8I/2j/x/AicILQ0uEfATVhVGFeoTQBFfDekIGQQH/0T6B/Z/8inw8O667q7vlfFo9Oz3qvuT/3ED3ga6CcwL7gw7DaoMSwtSCdEG8APyABn+mPuG+Qv4Nvf39lv3W/jV+ZP7SP0A/8EAJAItA/kDVgRmBDIEkQO6AuABDgFSAK7/Rv8k/yf/Yf+4/+z/EAAnACkAPwA7APf/wf++/8z/zP+8/6P/mP+a/6z/zP/1/xAAGwAnACIAFAAdADAALQApADAAJwAJAPf/8v/w//L/5f+8/5j/mv+4/7z/sf/H//f/JwBEAEgATwBfAGgAZgBWAD8ANAAiAAIA8v/s/+D/0/++/6P/lv+s/9D/5f8LADsARgA/ADsAFwDy/+n/4//X/9P/1//u/wIACwAQAAkABQASACcANgBCAD8ANgAtACIAFgACAOz/5v/V/8L/0f/r//z/EQAVABIAFAAYACYANwA5ADAAIQAEAO//3v/Z/+j/9f/5/wAABAAEAAkADAAKAAoACAAIAAcABQALAA4AAwD7//f/8v/x//H/9v/6////BwANAAgABQAEAPj/8P/2//j/+P/+/wIAAgAAAP7//v8BAAMABAAFAAQABAAEAAIA//8CAAMA/v/6//v//v8CAAIA/f/8//7//v8AAP////////////////////////7//v///wEAAgACAAEAAQAAAAAAAAD/////AAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+        )
+    }
+
+    private val iphoneModPcm: DoubleArray by lazy {
+        decodePcm16(
+            "AAD+//z/+//4//b/9P/z//P/9f/5////AwAIAA8AEQASABUAFwAcACAAHgAbABYADgAMAAEA7v/j/9n/yv/K/8j/yv/f/+X/7/8TAB8AKgBSAFAATgBvAFYAKwAtAAcA5f/1/9n/zv/n/8z/zv/y/9z/4/8JAO7/9/8UAOz/+/8iAPL/AAAkAPL/CwArAOn/AgAnAOD/7v8dACkAtQAJAboAfQCh/0n+n/1W/Fj6F/k09srwAOyR5v7e/tl/2LPWZtVE1XvUUtVd2ZbdtuDl4nvk4eia8fD89QtoHoMwvkG5UaRchWKQZUxk1l6rV5JOOkOuNt4oFhq6Ck36RupN3MjPcMXxvrq7Jbt5vXTC+smv08reXevp+E0GfBOwH6ApCzLUOFU8Uz3tPPI5bDScLTYl4hpkD08D9/bV6pjf0dWmzaHHJ8RywpjCdsUQysHPe9eI4PPpYvQi//UIkxK5G9siXyjSLFYvzi+1LvQrnifQIa4a4BKsCucBMPlN8S7qquNJ3m/az9dN1n3WUtgO29je9eOo6Y/vBfau/PkCtwieDbMRSxXFF8kYXxljGYwXjxTHEX8OLwr1BQ4C+f0k+uP2G/T+8Xrwf+9v7wLw3vBk8lj0MPZE+Kj67vwn/ycBqgIZBFIF9wWcBisH7gaMBj8GKQW3A7cCowFSAD3/Sf56/Qv9uvyY/MH87PxE/ef9W/6z/mH/IgC6AF8BEgLTApEDDgRbBJoEmARhBD8E8gNmA9wCNAJtAeUAfwDs/2T/7P5N/tz9w/2a/W/9X/0t/R39a/2h/df9f/5C/+D/tQCIAQcCgwL7Aj0DdAOfA6MDvgPeA+MD7APXA4MDPQP5ApMCPQLuAX8BKwHcAGoAFAD1/9f/tf+f/6H/vv/O/7r/o/+I/0v/EP/7/gL/Ev8X/yD/P/9o/3//iv+Y/7P/3v8bAIMA9QA2AYoBCQJYAogC2QISAyADNAMtAwkD9QKqAiICxwFdAZoAFADn/4P/AP+1/mb+8P2o/Zz9o/2s/dP9NP6l/vf+S/+h/9f/BQAtAD8AbQCzAMMAtwDQANAAqgCqAJoAWABWAH8AcQCGANAA1QC1ANcA/gAJASsBTwFYAUsBHQHyAL4ATQDn/77/Zv/y/sP+n/5b/jb+Gf73/ff98P3s/Tb+n/77/oz/JAB6ANMAPQF6AbMBAAIdAhQCEAL7AdkBqAFxAUYBDgHHAKUAjwBPACAAEgDs/8P/uP+z/7X/x//c/wAAMABIAE8ATQApAPD/zv+s/3r/S/8i//X+3P7e/vv+Kf9N/3f/u//8/zUAhQDNAAQBTgGiAegBLwJoAo4CpAKTAl8CKwLQAVsB+ACWADEA7f+0/3T/V/9K/zz/TP9m/3X/i/+k/7b/1f/9/x0ARQBtAIUAmwCrAK4AowCMAHIAVgA0ABgADQAKAA4AHAAyAEMAVgBqAHwAkwCoAL0AygDNAMoAwACyAKYAlAB5AF4AQAAcAPn/3v/D/6n/l/+O/4v/j/+b/6//xP/b//b/DQAfADAAPwBKAFYAYQBoAGgAZABbAE8AQwA2ACgAGAAIAPv/7//q/+r/6//u//T/+f/9/wEABwAKAAsACwAKAAgABgAFAAMAAQD///3//P/7//r/+f/6//z//v8AAA=="
+        )
+    }
+
+    private fun decodePcm16(b64: String): DoubleArray {
+        val raw = Base64.decode(b64, Base64.DEFAULT)
+        val count = raw.size / 2
+        val out = DoubleArray(count)
+        for (i in 0 until count) {
+            val lo = raw[i * 2].toInt() and 0xFF
+            val hi = raw[i * 2 + 1].toInt() shl 8
+            out[i] = (hi or lo).toShort().toDouble() / 32768.0
+        }
+        return out
+    }
+
+    private fun resamplePcm(src: DoubleArray, rate: Double, outLen: Int): DoubleArray {
+        val out = DoubleArray(outLen)
+        for (i in 0 until outLen) {
+            val pos = i * rate
+            val idx = pos.toInt()
+            if (idx >= src.size - 1 || idx < 0) break
+            val frac = pos - idx
+            out[i] = src[idx] * (1.0 - frac) + src[idx + 1] * frac
+        }
+        return out
+    }
+
     private fun writeProfileWav(profile: KeyboardSoundProfile, roleKey: String): String? {
         return try {
-            val file = File(context.cacheDir, "kb_snd_v8_${profile.id}_$roleKey.wav")
+            val file = File(context.cacheDir, "kb_snd_v9_${profile.id}_$roleKey.wav")
             if (file.exists() && file.length() > 64L) return file.absolutePath
             val sampleRate = 44100
-            val durMs = when (profile) {
-                KeyboardSoundProfile.SAMSUNG_ONEUI8 -> 15
-                KeyboardSoundProfile.SAMSUNG_S25_ULTRA -> 14
-                KeyboardSoundProfile.SAMSUNG_S24 -> 14
-                KeyboardSoundProfile.SAMSUNG_S23 -> 13
-                KeyboardSoundProfile.SAMSUNG_Z_FOLD -> 13
-                KeyboardSoundProfile.SAMSUNG_Z_FLIP -> 12
-                KeyboardSoundProfile.SAMSUNG_TAB_S -> 17
-                KeyboardSoundProfile.SAMSUNG_NOTE -> 14
-                KeyboardSoundProfile.SAMSUNG_RIPPLE -> 16
-                KeyboardSoundProfile.SAMSUNG_TOUCHWIZ -> 15
-                KeyboardSoundProfile.IPHONE_17_PRO -> 14
-                KeyboardSoundProfile.IPHONE_16_PRO -> 15
-                KeyboardSoundProfile.IPHONE_15_PRO -> 16
-                KeyboardSoundProfile.IPHONE_14_PRO -> 17
-                KeyboardSoundProfile.IPHONE_13 -> 16
-                KeyboardSoundProfile.IPHONE_11 -> 18
-                KeyboardSoundProfile.IPHONE_X -> 17
-                KeyboardSoundProfile.IPHONE_8 -> 16
-                KeyboardSoundProfile.IPHONE_SOFT -> 15
-                KeyboardSoundProfile.IPAD_PRO -> 19
-            }
-            val numSamples = (sampleRate * durMs) / 1000
+            val numSamples = (sampleRate * 21) / 1000
             val dataBytes = numSamples * 2
             val totalSize = 44 + dataBytes
             val buf = ByteArray(totalSize)
@@ -1116,180 +1137,129 @@ class FlickKeyboardView @JvmOverloads constructor(
             val isMod = roleKey != "std"
             val isSpace = roleKey == "space"
             val isDel = roleKey == "del"
+            val pitchShift = when {
+                isSpace -> 0.72
+                isDel -> 0.78
+                isMod -> 0.86
+                else -> 1.0
+            }
+            val samples = DoubleArray(numSamples)
+            val srD = sampleRate.toDouble()
 
-            if (!profile.isIphone) {
-                // 10 Samsung Galaxy Keyboard acoustic models
-                val pitchShift = when {
-                    isDel -> 0.81
-                    isSpace -> 0.71
-                    isMod -> 0.88
-                    else -> 1.0
+            when (profile) {
+                KeyboardSoundProfile.SAMSUNG_ORIGINAL -> {
+                    val rs = resamplePcm(samsungStdPcm, pitchShift, numSamples)
+                    System.arraycopy(rs, 0, samples, 0, numSamples)
                 }
-                val baseStart: Double
-                val baseEnd: Double
-                val sweepTau: Double
-                val harmMult: Double
-                val harmGain: Double
-                val bodyWeight: Double
-                val tapFcBase: Double
-                val tapQ: Double
-                val tapWeight: Double
-                val attackTau: Double
-                when (profile) {
-                    KeyboardSoundProfile.SAMSUNG_S25_ULTRA -> {
-                        baseStart = 665.0; baseEnd = 340.0; sweepTau = 0.0031; harmMult = 1.85
-                        harmGain = 0.18; bodyWeight = 0.80; tapFcBase = 2350.0; tapQ = 1.9; tapWeight = 0.25; attackTau = 0.00028
-                    }
-                    KeyboardSoundProfile.SAMSUNG_S24 -> {
-                        baseStart = 615.0; baseEnd = 295.0; sweepTau = 0.0034; harmMult = 1.98
-                        harmGain = 0.20; bodyWeight = 0.82; tapFcBase = 1950.0; tapQ = 1.8; tapWeight = 0.27; attackTau = 0.00030
-                    }
-                    KeyboardSoundProfile.SAMSUNG_S23 -> {
-                        baseStart = 790.0; baseEnd = 410.0; sweepTau = 0.0029; harmMult = 2.02
-                        harmGain = 0.24; bodyWeight = 0.78; tapFcBase = 2950.0; tapQ = 1.7; tapWeight = 0.29; attackTau = 0.00024
-                    }
-                    KeyboardSoundProfile.SAMSUNG_Z_FOLD -> {
-                        baseStart = 495.0; baseEnd = 220.0; sweepTau = 0.0036; harmMult = 1.75
-                        harmGain = 0.12; bodyWeight = 0.74; tapFcBase = 1550.0; tapQ = 1.7; tapWeight = 0.19; attackTau = 0.00045
-                    }
-                    KeyboardSoundProfile.SAMSUNG_Z_FLIP -> {
-                        baseStart = 840.0; baseEnd = 455.0; sweepTau = 0.0026; harmMult = 2.05
-                        harmGain = 0.26; bodyWeight = 0.76; tapFcBase = 3150.0; tapQ = 2.0; tapWeight = 0.30; attackTau = 0.00022
-                    }
-                    KeyboardSoundProfile.SAMSUNG_TAB_S -> {
-                        baseStart = 545.0; baseEnd = 255.0; sweepTau = 0.0040; harmMult = 1.68
-                        harmGain = 0.17; bodyWeight = 0.84; tapFcBase = 1700.0; tapQ = 2.1; tapWeight = 0.22; attackTau = 0.00035
-                    }
-                    KeyboardSoundProfile.SAMSUNG_NOTE -> {
-                        baseStart = 710.0; baseEnd = 370.0; sweepTau = 0.0032; harmMult = 1.90
-                        harmGain = 0.23; bodyWeight = 0.79; tapFcBase = 2500.0; tapQ = 2.2; tapWeight = 0.27; attackTau = 0.00026
-                    }
-                    KeyboardSoundProfile.SAMSUNG_RIPPLE -> {
-                        baseStart = 920.0; baseEnd = 540.0; sweepTau = 0.0044; harmMult = 1.62
-                        harmGain = 0.29; bodyWeight = 0.80; tapFcBase = 1550.0; tapQ = 2.6; tapWeight = 0.28; attackTau = 0.00028
-                    }
-                    KeyboardSoundProfile.SAMSUNG_TOUCHWIZ -> {
-                        baseStart = 1020.0; baseEnd = 610.0; sweepTau = 0.0038; harmMult = 1.50
-                        harmGain = 0.31; bodyWeight = 0.76; tapFcBase = 3250.0; tapQ = 2.4; tapWeight = 0.29; attackTau = 0.00022
-                    }
-                    else -> {
-                        // SAMSUNG_ONEUI8
-                        baseStart = 730.0; baseEnd = 385.0; sweepTau = 0.0032; harmMult = 1.98
-                        harmGain = 0.22; bodyWeight = 0.80; tapFcBase = 2750.0; tapQ = 1.8; tapWeight = 0.28; attackTau = 0.00028
+                KeyboardSoundProfile.SAMSUNG_DEEP_SOFT -> {
+                    val rs = resamplePcm(samsungStdPcm, 0.54 * pitchShift, numSamples)
+                    for (i in 0 until numSamples) {
+                        val t = i.toDouble() / srD
+                        val body = sin(2.0 * PI * (360.0 * pitchShift) * t) * exp(-t / 0.0046) * (1.0 - exp(-t / 0.0012))
+                        samples[i] = rs[i] * 0.78 + body * 0.48
                     }
                 }
-                val f0 = baseStart * pitchShift
-                val f1 = baseEnd * pitchShift
-                val tapExc = DoubleArray(numSamples)
-                var seed = 0x13579BDFL
-                for (i in 0 until numSamples) {
-                    val t = i.toDouble() / sampleRate.toDouble()
-                    seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
-                    val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
-                    tapExc[i] = noise * exp(-t / 0.0008)
-                }
-                val tapFiltered = runBiquad(if (isSpace) tapFcBase * 0.78 else tapFcBase, tapQ, tapExc)
-                var ph1 = 0.0
-                var ph2 = 0.0
-                val masterAmp = if (profile == KeyboardSoundProfile.SAMSUNG_Z_FOLD) 18500.0 else 21000.0
-                for (i in 0 until numSamples) {
-                    val t = i.toDouble() / sampleRate.toDouble()
-                    val freq = f1 + (f0 - f1) * exp(-t / sweepTau)
-                    ph1 += 2.0 * PI * freq / sampleRate.toDouble()
-                    ph2 += 2.0 * PI * (freq * harmMult) / sampleRate.toDouble()
-                    val attack = 1.0 - exp(-t / attackTau)
-                    val bodyEnv = exp(-t / 0.0042)
-                    val harmEnv = exp(-t / 0.0022)
-                    val tone = ((if (isSpace) bodyWeight + 0.08 else bodyWeight) * sin(ph1) * bodyEnv + harmGain * sin(ph2) * harmEnv) * attack
-                    val rawSample = (tone + tapWeight * tapFiltered[i]) * masterAmp
-                    putShortLE(44 + i * 2, rawSample.toInt().coerceIn(-32767, 32767))
-                }
-            } else {
-                // 10 iPhone / Apple Keyboard Tock acoustic models
-                val mult = when {
-                    isDel -> 0.62
-                    isSpace -> 0.72
-                    isMod -> 0.78
-                    else -> 1.0
-                }
-                val envTau: Double
-                val fC: Double
-                val fM: Double
-                val fK: Double
-                val fA: Double
-                val wC: Double
-                val wM: Double
-                val wK: Double
-                val wA: Double
-                when (profile) {
-                    KeyboardSoundProfile.IPHONE_17_PRO -> {
-                        envTau = 0.0018; fC = 500.0; fM = 2220.0; fK = 3950.0; fA = 6900.0
-                        wC = 0.36; wM = 0.54; wK = 0.90; wA = 0.17
-                    }
-                    KeyboardSoundProfile.IPHONE_16_PRO -> {
-                        envTau = 0.0019; fC = 480.0; fM = 2150.0; fK = 3850.0; fA = 6800.0
-                        wC = 0.34; wM = 0.52; wK = 0.88; wA = 0.18
-                    }
-                    KeyboardSoundProfile.IPHONE_15_PRO -> {
-                        envTau = 0.0022; fC = 440.0; fM = 1960.0; fK = 3500.0; fA = 6500.0
-                        wC = 0.31; wM = 0.50; wK = 0.90; wA = 0.20
-                    }
-                    KeyboardSoundProfile.IPHONE_14_PRO -> {
-                        envTau = 0.0025; fC = 420.0; fM = 1850.0; fK = 3300.0; fA = 7200.0
-                        wC = 0.28; wM = 0.48; wK = 0.92; wA = 0.22
-                    }
-                    KeyboardSoundProfile.IPHONE_13 -> {
-                        envTau = 0.0023; fC = 400.0; fM = 2050.0; fK = 3750.0; fA = 7600.0
-                        wC = 0.25; wM = 0.47; wK = 0.95; wA = 0.25
-                    }
-                    KeyboardSoundProfile.IPHONE_11 -> {
-                        envTau = 0.0028; fC = 375.0; fM = 1720.0; fK = 3050.0; fA = 6100.0
-                        wC = 0.35; wM = 0.55; wK = 0.84; wA = 0.16
-                    }
-                    KeyboardSoundProfile.IPHONE_X -> {
-                        envTau = 0.0024; fC = 390.0; fM = 1790.0; fK = 3650.0; fA = 7500.0
-                        wC = 0.26; wM = 0.46; wK = 0.94; wA = 0.23
-                    }
-                    KeyboardSoundProfile.IPHONE_8 -> {
-                        envTau = 0.0024; fC = 360.0; fM = 1650.0; fK = 4100.0; fA = 8200.0
-                        wC = 0.22; wM = 0.44; wK = 0.98; wA = 0.26
-                    }
-                    KeyboardSoundProfile.IPHONE_SOFT -> {
-                        envTau = 0.0022; fC = 340.0; fM = 1480.0; fK = 2650.0; fA = 4800.0
-                        wC = 0.36; wM = 0.52; wK = 0.68; wA = 0.10
-                    }
-                    else -> {
-                        // IPAD_PRO
-                        envTau = 0.0030; fC = 315.0; fM = 1560.0; fK = 2950.0; fA = 5900.0
-                        wC = 0.40; wM = 0.54; wK = 0.86; wA = 0.15
+                KeyboardSoundProfile.SAMSUNG_CRYSTAL -> {
+                    val rs = resamplePcm(samsungStdPcm, 1.58 * pitchShift, numSamples)
+                    val exc = DoubleArray(numSamples)
+                    exc[0] = 1.0
+                    if (numSamples > 1) exc[1] = -0.45
+                    val bp = runBiquad(3900.0 * pitchShift, 2.5, exc)
+                    for (i in 0 until numSamples) {
+                        samples[i] = rs[i] * 0.72 + bp[i] * 1.15
                     }
                 }
-                val exc = DoubleArray(numSamples)
-                var seed = if (isDel) 0x3579BDF1L else if (isMod) 0x19283745L else 0x2468ACE1L
-                for (i in 0 until numSamples) {
-                    val t = i.toDouble() / sampleRate.toDouble()
-                    seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
-                    val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
-                    val spike = when (i) {
-                        0 -> 1.0
-                        1 -> 0.62
-                        2 -> 0.25
-                        else -> 0.0
+                KeyboardSoundProfile.SAMSUNG_MECHANICAL -> {
+                    val exc = DoubleArray(numSamples)
+                    exc[0] = 1.0
+                    if (numSamples > 1) exc[1] = 0.4
+                    if (numSamples > 2) exc[2] = -0.35
+                    val snap = runBiquad(3300.0 * pitchShift, 2.4, exc)
+                    for (i in 0 until numSamples) {
+                        val t = i.toDouble() / srD
+                        val thock = sin(2.0 * PI * (480.0 * pitchShift) * t) * exp(-t / 0.0042) * (1.0 - exp(-t / 0.0004))
+                        samples[i] = snap[i] * 1.1 + thock * 0.62
                     }
-                    val env = exp(-t / envTau)
-                    val tr = exp(-t / 0.0011)
-                    exc[i] = (spike * 0.72 + noise * 0.65 * tr) * env
                 }
-                val bChassis = runBiquad(fC * (0.72 + 0.28 * mult), 1.8, exc)
-                val bMid = runBiquad(fM * (0.58 + 0.42 * mult), 2.4, exc)
-                val bClick = runBiquad(fK * (0.52 + 0.48 * mult), if (profile == KeyboardSoundProfile.IPHONE_8) 2.4 else 2.1, exc)
-                val bAir = runBiquad(fA * (0.64 + 0.36 * mult), 1.4, exc)
-                val masterScale = if (profile == KeyboardSoundProfile.IPHONE_SOFT) 21500.0 else 26000.0
-                for (i in 0 until numSamples) {
-                    val mixed = (wC * bChassis[i] + wM * bMid[i] + wK * bClick[i] + wA * bAir[i]) * masterScale
-                    putShortLE(44 + i * 2, mixed.toInt().coerceIn(-32767, 32767))
+                KeyboardSoundProfile.SAMSUNG_WATERDROP -> {
+                    var phase = 0.0
+                    val f0 = 880.0 * pitchShift
+                    val f1 = 2350.0 * pitchShift
+                    for (i in 0 until numSamples) {
+                        val t = i.toDouble() / srD
+                        val freq = f0 + (f1 - f0) * (1.0 - exp(-t / 0.0065))
+                        phase += 2.0 * PI * freq / srD
+                        val env = (1.0 - exp(-t / 0.0012)) * exp(-t / 0.0052)
+                        val body = sin(2.0 * PI * (560.0 * pitchShift) * t) * exp(-t / 0.004)
+                        samples[i] = (sin(phase) * 0.85 + body * 0.3) * env
+                    }
+                }
+                KeyboardSoundProfile.IPHONE_ORIGINAL -> {
+                    val src = if (isMod) iphoneModPcm else iphoneStdPcm
+                    val rs = resamplePcm(src, 1.0, numSamples)
+                    System.arraycopy(rs, 0, samples, 0, numSamples)
+                }
+                KeyboardSoundProfile.IPHONE_DEEP_THOCK -> {
+                    val rs = resamplePcm(iphoneModPcm, 0.56 * if (isMod) 0.88 else 1.0, numSamples)
+                    for (i in 0 until numSamples) {
+                        val t = i.toDouble() / srD
+                        val body = sin(2.0 * PI * (420.0 * pitchShift) * t) * exp(-t / 0.0042) * (1.0 - exp(-t / 0.0004))
+                        samples[i] = rs[i] * 0.82 + body * 0.52
+                    }
+                }
+                KeyboardSoundProfile.IPHONE_CRISP_AIR -> {
+                    val rs = resamplePcm(iphoneStdPcm, 1.65 * if (isMod) 0.78 else 1.0, numSamples)
+                    val exc = DoubleArray(numSamples)
+                    exc[0] = 1.0
+                    if (numSamples > 1) exc[1] = 0.3
+                    val bp = runBiquad(3100.0 * pitchShift, 2.2, exc)
+                    for (i in 0 until numSamples) {
+                        samples[i] = rs[i] * 0.8 + bp[i] * 0.85
+                    }
+                }
+                KeyboardSoundProfile.IPHONE_CREAMY_SOFT -> {
+                    var phase = 0.0
+                    val f0 = 1450.0 * pitchShift
+                    val f1 = 620.0 * pitchShift
+                    for (i in 0 until numSamples) {
+                        val t = i.toDouble() / srD
+                        val freq = f1 + (f0 - f1) * exp(-t / 0.0028)
+                        phase += 2.0 * PI * freq / srD
+                        val env = (1.0 - exp(-t / 0.0011)) * exp(-t / 0.0032)
+                        samples[i] = sin(phase) * env
+                    }
+                }
+                KeyboardSoundProfile.IPHONE_CLASSIC_RETRO -> {
+                    val exc1 = DoubleArray(numSamples)
+                    exc1[0] = 1.0
+                    if (numSamples > 1) exc1[1] = 0.5
+                    val exc2 = DoubleArray(numSamples)
+                    val delayIdx = ((0.0015 * srD).toInt()).coerceIn(10, numSamples - 2)
+                    exc2[delayIdx] = 1.0
+                    exc2[delayIdx + 1] = -0.45
+                    val b1 = runBiquad(3850.0 * pitchShift, 2.4, exc1)
+                    val b2 = runBiquad(1420.0 * pitchShift, 2.2, exc2)
+                    for (i in 0 until numSamples) {
+                        samples[i] = b1[i] * 0.95 + b2[i] * 1.45
+                    }
                 }
             }
+
+            var peak = 0.0
+            for (i in 0 until numSamples) {
+                val a = abs(samples[i])
+                if (a > peak) peak = a
+            }
+            val targetPeak = if (profile == KeyboardSoundProfile.SAMSUNG_DEEP_SOFT || profile == KeyboardSoundProfile.IPHONE_CREAMY_SOFT) {
+                22200.0
+            } else {
+                25500.0
+            }
+            val scale = if (peak > 1e-5) targetPeak / peak else 1.0
+            for (i in 0 until numSamples) {
+                putShortLE(44 + i * 2, (samples[i] * scale).toInt().coerceIn(-32767, 32767))
+            }
+
             FileOutputStream(file).use { it.write(buf) }
             file.absolutePath
         } catch (_: Throwable) {
@@ -1307,19 +1277,22 @@ class FlickKeyboardView @JvmOverloads constructor(
                 listOf(
                     "ios", "oneui7", "oneui8", "ios18", "gboard", "mechanical", "typewriter", "waterdrop", "system",
                     "samsung_oneui6", "samsung_galaxy_s", "samsung_cushion", "iphone_tock", "iphone_pro", "iphone_classic",
-                    "gboard_pixel", "gboard_material", "gboard_aosp"
+                    "gboard_pixel", "gboard_material", "gboard_aosp",
+                    "samsung_oneui8", "samsung_s25_ultra", "samsung_s24", "samsung_s23", "samsung_z_fold",
+                    "samsung_z_flip", "samsung_tab_s", "samsung_note", "samsung_ripple", "samsung_touchwiz",
+                    "iphone_17_pro", "iphone_16_pro", "iphone_15_pro", "iphone_14_pro", "iphone_13",
+                    "iphone_11", "iphone_x", "iphone_8", "iphone_soft", "ipad_pro"
                 ).forEach { oldId ->
                     File(context.cacheDir, "kb_snd_v3_${oldId}_$n.wav").delete()
                     File(context.cacheDir, "kb_snd_v4_${oldId}_$n.wav").delete()
                     File(context.cacheDir, "kb_snd_v5_${oldId}_$n.wav").delete()
                     File(context.cacheDir, "kb_snd_v6_${oldId}_$n.wav").delete()
                     File(context.cacheDir, "kb_snd_v7_${oldId}_$n.wav").delete()
+                    File(context.cacheDir, "kb_snd_v8_${oldId}_$n.wav").delete()
                 }
                 KeyboardSoundProfile.entries.forEach { p ->
-                    File(context.cacheDir, "kb_snd_v4_${p.id}_$n.wav").delete()
-                    File(context.cacheDir, "kb_snd_v5_${p.id}_$n.wav").delete()
-                    File(context.cacheDir, "kb_snd_v6_${p.id}_$n.wav").delete()
                     File(context.cacheDir, "kb_snd_v7_${p.id}_$n.wav").delete()
+                    File(context.cacheDir, "kb_snd_v8_${p.id}_$n.wav").delete()
                 }
             } catch (_: Throwable) {
             }
@@ -4358,12 +4331,12 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
 
                     renderSoundGroup(
-                        if (isEn) "Samsung Galaxy Keyboard (10)" else "Samsung Galaxy Keyboard (១០)",
+                        if (isEn) "Samsung Galaxy Keyboard (5)" else "Samsung Galaxy Keyboard (៥)",
                         KeyboardSoundProfile.entries.filter { !it.isIphone },
                         topGapDp = 2
                     )
                     renderSoundGroup(
-                        if (isEn) "iPhone Keyboard (10)" else "iPhone Keyboard (១០)",
+                        if (isEn) "iPhone Keyboard (5)" else "iPhone Keyboard (៥)",
                         KeyboardSoundProfile.entries.filter { it.isIphone },
                         topGapDp = 8
                     )
