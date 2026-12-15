@@ -1184,25 +1184,24 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     override fun getSavedWords(): List<String> = customWords.toList()
 
-    override fun getCurrentWordBeforeCursor(): String? {
+    override fun onDoubleSpaceSaveWord(): String? {
         val ic = currentInputConnection ?: return null
-        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
-        val trimmed = before.trimEnd { it.isWhitespace() || it == '\u200B' }
+        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return null
+        val currentLine = before.substringAfterLast('\n')
+        val trimmed = currentLine.trimEnd { it == ' ' || it == '\u200B' }
+        if (trimmed.isEmpty()) return null
         val lastToken = trimmed.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
         val clean = KhmerFlickLayout.cleanWordToken(lastToken)
-        return if (KhmerFlickLayout.isValidLearnableWord(clean)) clean else null
-    }
-
-    override fun onSaveWord(word: String): Boolean {
-        val clean = KhmerFlickLayout.cleanWordToken(word)
-        if (!KhmerFlickLayout.isValidLearnableWord(clean)) return false
-        if (customWords.any { it.equals(clean, ignoreCase = true) }) return false
-        customWords.add(clean)
+        if (!KhmerFlickLayout.isValidLearnableWord(clean)) return null
+        if (customWords.none { it.equals(clean, ignoreCase = true) }) {
+            customWords.add(clean)
+            val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+            persistCustomWords(prefs)
+        }
         recordWordUsage(clean, 2)
-        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        persistCustomWords(prefs)
         refreshSuggestions()
-        return true
+        return clean
     }
 
     override fun onDeleteSavedWord(word: String) {
@@ -1459,6 +1458,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     }
 
     override fun onApplySuggestion(word: String) {
+        keyboardView?.resetDoubleSpaceTimer()
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(56, 0)?.toString().orEmpty()
         val parts = before.split(Regex("[\\s\\u200B]+"))

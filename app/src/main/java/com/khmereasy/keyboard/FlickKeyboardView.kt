@@ -70,8 +70,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun onEnter()
         fun onMoveCursor(delta: Int)
         fun onApplySuggestion(word: String)
-        fun getCurrentWordBeforeCursor(): String?
-        fun onSaveWord(word: String): Boolean
+        fun onDoubleSpaceSaveWord(): String?
         fun onThemeChanged(theme: KeyboardTheme)
         fun getSavedWords(): List<String>
         fun onDeleteSavedWord(word: String)
@@ -110,6 +109,8 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var standardShift: ShiftState = ShiftState.OFF
     private var standardSymPage: Int = 1
     private var lastShiftTapMs: Long = 0L
+    private var lastSpaceTapTimeMs: Long = 0L
+    private var holdPreviewUntilMs: Long = 0L
     private var floatingWidthRatio: Float = 1.0f
     private var showNumberRow: Boolean = true
     private var zeroSpaceEnabled: Boolean = false
@@ -290,6 +291,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             current.keyRect.key.role == KeyRole.SPACE_CENTER
         ) {
             current.longPressHandled = true
+            lastSpaceTapTimeMs = 0L
             spaceCursorMode = true
             spaceCursorPointerId = current.pointerId
             spaceCursorLastX = current.lastX
@@ -305,6 +307,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var lastPreviewAccent: Boolean = false
     private val previewBgCache = HashMap<String, GradientDrawable>()
     private val idleDismissPreviewRunnable = Runnable {
+        holdPreviewUntilMs = 0L
         previewPopup?.dismiss()
     }
     private var pressAnimProgress = 0f
@@ -941,7 +944,12 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
     }
 
+    fun resetDoubleSpaceTimer() {
+        lastSpaceTapTimeMs = 0L
+    }
+
     fun resetToMainLayer() {
+        lastSpaceTapTimeMs = 0L
         forceDismissPreview()
         clearAllPointers()
         themePopup?.dismiss()
@@ -2508,12 +2516,14 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         val finalState = evaluateDragState(ps, upX, upY, isRelease = true)
         if (!isStandardStyle && (finalState == DragState.SWIPE_DELETE || ps.deletedSteps > 0)) {
+            lastSpaceTapTimeMs = 0L
             if (ps.deletedSteps == 0) {
                 listener?.onBackspace()
             }
             return
         }
         if (!isStandardStyle && finalState == DragState.SWIPE_RIGHT) {
+            lastSpaceTapTimeMs = 0L
             mode = if (mode == KeyboardMode.SYMBOLS) previousLang else {
                 previousLang = if (mode == KeyboardMode.ENGLISH) KeyboardMode.ENGLISH else KeyboardMode.KHMER
                 KeyboardMode.SYMBOLS
@@ -2525,6 +2535,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         when (ps.keyRect.key.role) {
             KeyRole.CHARACTER -> {
+                lastSpaceTapTimeMs = 0L
                 val out = if (!isStandardStyle && finalState == DragState.FLICK_DOWN) {
                     ps.keyRect.key.bottom ?: ps.keyRect.key.top
                 } else {
@@ -2537,6 +2548,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
             }
             KeyRole.SHIFT -> {
+                lastSpaceTapTimeMs = 0L
                 val now = System.currentTimeMillis()
                 standardShift = when (standardShift) {
                     ShiftState.OFF -> {
@@ -2552,10 +2564,12 @@ class FlickKeyboardView @JvmOverloads constructor(
                 buildLayoutRects()
             }
             KeyRole.SYM_PAGE_TOGGLE -> {
+                lastSpaceTapTimeMs = 0L
                 standardSymPage = if (standardSymPage == 1) 2 else 1
                 buildLayoutRects()
             }
             KeyRole.SPACE_LEFT_PUNCT, KeyRole.SPACE_RIGHT_PUNCT -> {
+                lastSpaceTapTimeMs = 0L
                 val out = if (!isStandardStyle && finalState == DragState.FLICK_UP) {
                     ps.keyRect.key.bottom ?: ps.keyRect.key.top
                 } else {
@@ -2566,6 +2580,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             KeyRole.SPACE_CENTER -> {
                 when (finalState) {
                     DragState.SWIPE_LANG -> {
+                        lastSpaceTapTimeMs = 0L
                         val nextLang = if (isEnglishEffective()) KeyboardMode.KHMER else KeyboardMode.ENGLISH
                         if (nextLang == KeyboardMode.ENGLISH) {
                             KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(context)
@@ -2579,11 +2594,30 @@ class FlickKeyboardView @JvmOverloads constructor(
                         buildLayoutRects()
                     }
                     DragState.FLICK_UP -> {
+                        lastSpaceTapTimeMs = 0L
                         val out = if (!isEnglishEffective() && zeroSpaceEnabled) "\u200B" else " "
                         listener?.onCommitText(out)
                     }
                     else -> {
-                        listener?.onCommitText(" ")
+                        val now = SystemClock.uptimeMillis()
+                        val isDoubleSpace = lastSpaceTapTimeMs > 0L && (now - lastSpaceTapTimeMs) <= 340L
+                        if (isDoubleSpace) {
+                            lastSpaceTapTimeMs = 0L
+                            val savedWord = listener?.onDoubleSpaceSaveWord()
+                            if (savedWord != null) {
+                                performKeyVibration(kind = 1)
+                                holdPreviewUntilMs = now + 850L
+                                val label = if (isEnglishAppLang) "Saved: $savedWord" else "បានរក្សាទុក៖ $savedWord"
+                                showPreview(ps.keyRect, label, isAccent = true)
+                                repeatHandler.removeCallbacks(idleDismissPreviewRunnable)
+                                repeatHandler.postDelayed(idleDismissPreviewRunnable, 850L)
+                            } else {
+                                listener?.onCommitText(" ")
+                            }
+                        } else {
+                            lastSpaceTapTimeMs = now
+                            listener?.onCommitText(" ")
+                        }
                     }
                 }
             }
@@ -2643,6 +2677,10 @@ class FlickKeyboardView @JvmOverloads constructor(
         primaryPointerId = pid
         lastReleasedKey = null
         releaseAnimator?.cancel()
+        holdPreviewUntilMs = 0L
+        if (hit.key.role != KeyRole.SPACE_CENTER) {
+            lastSpaceTapTimeMs = 0L
+        }
         startPressAnim()
         triggerKeyFeedback(hit.key.role)
 
@@ -3296,6 +3334,9 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
         val tv = previewTextView ?: return
         tv.animate().cancel()
+        tv.textSize = if (label.length > 5) 14.5f else 21f
+        tv.maxLines = 1
+        tv.ellipsize = TextUtils.TruncateAt.END
         if (lastPreviewLabel != label) {
             tv.text = label
         }
@@ -3307,11 +3348,12 @@ class FlickKeyboardView @JvmOverloads constructor(
         val loc = IntArray(2)
         getLocationInWindow(loc)
         val measuredTextW = tv.paint.measureText(label)
-        val w = (measuredTextW + 28f * density).toInt().coerceAtLeast((54 * density).toInt())
+        val windowW = rootView?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val maxPopupW = (windowW - 20f * density).toInt().coerceAtLeast((120 * density).toInt())
+        val w = (measuredTextW + 28f * density).toInt().coerceIn((54 * density).toInt(), maxPopupW)
         val h = (52 * density).toInt()
         val offsetX = (glideDx * 0.35f).coerceIn(-10f * density, 10f * density)
         val offsetY = (glideDy * 0.28f).coerceIn(-8f * density, 12f * density)
-        val windowW = rootView?.width?.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         val x = (loc[0] + kr.rect.centerX() - w / 2f + offsetX).toInt().coerceIn(8, (windowW - w - 8).coerceAtLeast(8))
         val y = (loc[1] + kr.rect.top - h - 6f * density + offsetY).toInt().coerceAtLeast(4)
 
@@ -3349,6 +3391,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     private fun dismissPreview() {
+        if (SystemClock.uptimeMillis() < holdPreviewUntilMs) return
         val popup = previewPopup ?: return
         val tv = previewTextView ?: return
         tv.animate().cancel()
@@ -3360,6 +3403,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     private fun forceDismissPreview() {
+        holdPreviewUntilMs = 0L
         repeatHandler.removeCallbacks(idleDismissPreviewRunnable)
         previewTextView?.animate()?.cancel()
         previewPopup?.dismiss()
@@ -4106,51 +4150,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
                 "saved" -> {
                     val saved = listener?.getSavedWords().orEmpty()
-                    val curWord = listener?.getCurrentWordBeforeCursor()?.takeIf { cand ->
-                        KhmerFlickLayout.isValidLearnableWord(cand) &&
-                            saved.none { it.equals(cand, ignoreCase = true) }
-                    }
-                    if (curWord != null) {
-                        val quickCard = LinearLayout(context).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.MATCH_PARENT,
-                                LinearLayout.LayoutParams.WRAP_CONTENT
-                            ).apply { bottomMargin = (7 * density).toInt() }
-                            setPadding((9 * density).toInt(), (7 * density).toInt(), (9 * density).toInt(), (7 * density).toInt())
-                            background = GradientDrawable().apply {
-                                setColor(cardFill)
-                                cornerRadius = 11f * density
-                            }
-                        }
-                        quickCard.addView(TextView(context).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                            text = curWord
-                            textSize = 13.5f
-                            maxLines = 1
-                            ellipsize = TextUtils.TruncateAt.END
-                            setTextColor(textMain)
-                        })
-                        quickCard.addView(TextView(context).apply {
-                            text = if (isEn) "+ Save" else "+ រក្សាទុក"
-                            textSize = 11.5f
-                            setTextColor(Color.WHITE)
-                            setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
-                            background = GradientDrawable().apply {
-                                setColor(Color.parseColor(accentHex))
-                                cornerRadius = 8f * density
-                            }
-                            setOnClickListener {
-                                if (listener?.onSaveWord(curWord) == true) {
-                                    triggerKeyFeedback(KeyRole.CHARACTER)
-                                    renderAll()
-                                }
-                            }
-                        })
-                        bodyList.addView(quickCard)
-                    }
-
                     val savedHead = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -4179,9 +4178,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                     if (saved.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
                             text = if (isEn) {
-                                "No saved words yet. Type a word and tap '+ Save' here to keep it."
+                                "No saved words yet. Double-tap Spacebar fast to save a word."
                             } else {
-                                "មិនទាន់មានពាក្យរក្សាទុកទេ។ វាយពាក្យ រួចចុច '+ រក្សាទុក' នៅទីនេះដើម្បីរក្សាទុក។"
+                                "មិនទាន់មានពាក្យរក្សាទុកទេ។ ចុចដកឃ្លា (Space) លឿន ២ ដងដើម្បីរក្សាទុកពាក្យ។"
                             }
                             textSize = 12f
                             setPadding((8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())

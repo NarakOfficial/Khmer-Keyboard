@@ -1777,13 +1777,14 @@ class MainActivity : AppCompatActivity() {
                 • Flick Down = Type bottom character
                 • Long-press ។ = Insert Khmer ៈ punctuation
                 • Single tap Space = Insert space
+                • Double-tap Spacebar fast = Save last typed word to Saved Words
                 • Swipe Space left/right = Switch Language (Khmer ↔ English)
                 • Hold Space & slide left/right = Move cursor
                 • Built-in Next-Word Prediction & English Spell Check (100k+ words) work automatically
                 • Swipe left across keyboard = Delete 1 character
                 • Open App or tap Palette button = Switch Themes, set Photo/GIF, Crop/Zoom & customize top/bottom key text colors per theme
                 • Two-finger swipe up/down = Show or hide the Number Row
-                • Tap ⚙ on suggestion bar = Clipboard, Saved (tap '+ Save' to save a word), 10 Samsung (5) & iPhone (5) Sounds, Size, and Keyboard Mode
+                • Tap ⚙ on suggestion bar = Clipboard, Saved Words, 10 Samsung (5) & iPhone (5) Sounds, Size, and Keyboard Mode
             """.trimIndent()
         } else {
             """
@@ -1791,13 +1792,14 @@ class MainActivity : AppCompatActivity() {
                 • អូសចុះក្រោម = វាយអក្សរខាងក្រោម
                 • សង្កត់ ។ យូរបន្តិច = វាយសញ្ញា ៈ
                 • ចុចដកឃ្លាម្ដង = ដកឃ្លាធម្មតា
+                • ចុចដកឃ្លាលឿន ២ ដង = រក្សាទុកពាក្យចូលវចនានុក្រមផ្ទាល់ខ្លួន
                 • អូសដកឃ្លាទៅឆ្វេង ឬស្ដាំ = ប្ដូរភាសា (ខ្មែរ ↔ អង់គ្លេស)
                 • សង្កត់ដកឃ្លាឱ្យជាប់ រួចអូសឆ្វេង/ស្ដាំ = ផ្លាស់ទីទស្សន៍ទ្រនិច
                 • ព្យាករណ៍ពាក្យបន្ទាប់ & អក្ខរាវិរុទ្ធ English (១០០,០០០+ ពាក្យ) ដំណើរការដោយស្វ័យប្រវត្តិ
                 • អូសលើផ្ទៃក្តារចុចទៅឆ្វេង = លុបអក្សរ ១ តួ
                 • បើកកម្មវិធី ឬចុចប៊ូតុងពណ៌ = ប្តូរផ្ទៃ, ដាក់រូបភាព/រូបចលនា, កាត់/ពង្រីក និងពណ៌អក្សរលើ/ក្រោមតាមផ្ទៃនីមួយៗ
                 • អូសម្រាមដៃ ២ ចុះ/ឡើង = បិទ ឬបើកជួរលេខ
-                • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = ក្តារតម្បៀតខ្ទាស់, រក្សាទុក (ចុច '+ រក្សាទុក'), សំឡេង Samsung (៥) & iPhone (៥), ទំហំ និងទម្រង់ក្តារចុច
+                • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = ក្តារតម្បៀតខ្ទាស់, ពាក្យបានរក្សាទុក, សំឡេង Samsung (៥) & iPhone (៥), ទំហំ និងទម្រង់ក្តារចុច
             """.trimIndent()
         }
 
