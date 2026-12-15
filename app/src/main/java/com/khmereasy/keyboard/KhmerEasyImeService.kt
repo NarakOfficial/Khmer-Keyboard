@@ -1395,29 +1395,6 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         editor.apply()
     }
 
-    private fun tryAutoSpellEnglishBeforeCursor() {
-        if (keyboardView?.isEnglishActive() != true) return
-        val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
-        if (before.isEmpty()) return
-        val m = Regex("([A-Za-z']+)$").find(before) ?: return
-        val typed = m.groupValues[1]
-        val prefixBefore = before.substring(0, m.range.first)
-        val prevCleaned = prefixBefore.trimEnd { it.isWhitespace() || it == '\u200B' }
-        val prevToken = prevCleaned.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
-        val fixed = KhmerFlickLayout.autoCorrectEnglishWord(typed, customWords, wordFreq)
-        if (fixed != null && fixed != typed) {
-            ic.beginBatchEdit()
-            try {
-                ic.deleteSurroundingText(typed.length, 0)
-                ic.commitText(fixed, 1)
-            } finally {
-                ic.endBatchEdit()
-            }
-            recordWordUsage(fixed, 1, prevToken)
-        }
-    }
-
     private fun recordCurrentWordBeforeCursor() {
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(56, 0)?.toString().orEmpty()
@@ -1433,7 +1410,6 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     override fun onCommitText(text: String) {
         val ic = currentInputConnection ?: return
         if (text == " " || text == "\u200B" || text == "\n" || text in setOf("។", "៖", ".", ",", "?", "!", ":")) {
-            tryAutoSpellEnglishBeforeCursor()
             recordCurrentWordBeforeCursor()
         }
         ic.commitText(text, 1)
@@ -1452,7 +1428,6 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     }
 
     override fun onEnter() {
-        tryAutoSpellEnglishBeforeCursor()
         recordCurrentWordBeforeCursor()
         val ic = currentInputConnection ?: return
         val info = currentInputEditorInfo
