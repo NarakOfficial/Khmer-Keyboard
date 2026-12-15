@@ -1408,8 +1408,7 @@ object KhmerFlickLayout {
     ): List<String> {
         if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) return emptyList()
         val isEn = mode == KeyboardMode.ENGLISH
-        val currentLine = textBeforeCursor.substringAfterLast('
-')
+        val currentLine = textBeforeCursor.substringAfterLast('\n')
         val trimmedEnd = currentLine.trimEnd { it.isWhitespace() || it == '\u200B' }
         if (trimmedEnd.isEmpty() || trimmedEnd.last() in setOf('.', '?', '!', '។', '៕', ',', ':', ';', '(', '[', '"', '«')) {
             return emptyList()
