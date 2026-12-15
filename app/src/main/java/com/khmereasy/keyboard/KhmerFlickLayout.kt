@@ -100,80 +100,173 @@ object ThemeColorPrefs {
 
 enum class KeyboardSoundProfile(
     val id: String,
+    val isIphone: Boolean,
     val labelKm: String,
     val descKm: String,
     val labelEn: String,
     val descEn: String
 ) {
+    // 10 Samsung Galaxy Keyboard sounds
     SAMSUNG_ONEUI8(
         "samsung_oneui8",
-        "Samsung One UI 8",
-        "សំឡេងទន់ដើម Galaxy S25/S26",
-        "Samsung One UI 8",
-        "Original Galaxy S25/S26 soft sine"
+        false,
+        "Galaxy One UI 8",
+        "សំឡេងទន់ទំនើប Galaxy S26/S25",
+        "Galaxy One UI 8",
+        "Modern Galaxy S26/S25 soft sine"
     ),
-    SAMSUNG_ONEUI6(
-        "samsung_oneui6",
-        "Samsung One UI 6",
-        "សំឡេងដើម Galaxy ស្រាលទន់",
-        "Samsung One UI 6",
-        "Warm rounded Galaxy S24 tap"
+    SAMSUNG_S25_ULTRA(
+        "samsung_s25_ultra",
+        false,
+        "Galaxy S25 Ultra",
+        "សំឡេងណែនស្អាត Matte Flagship",
+        "Galaxy S25 Ultra",
+        "Refined titanium matte tap"
     ),
-    SAMSUNG_GALAXY_S(
-        "samsung_galaxy_s",
-        "Samsung Galaxy ដើម",
-        "សំឡេងទឹកថ្លា Classic Galaxy",
-        "Samsung Galaxy Classic",
-        "Classic Galaxy S glass ripple tick"
+    SAMSUNG_S24(
+        "samsung_s24",
+        false,
+        "Galaxy S24 (UI 6)",
+        "សំឡេងមូលកក់ក្ដៅ One UI 6",
+        "Galaxy S24 (UI 6)",
+        "Warm rounded One UI 6 tap"
     ),
-    SAMSUNG_CUSHION(
-        "samsung_cushion",
-        "Samsung Cushion",
-        "សំឡេងស្រទន់ស្ងប់ស្ងាត់ Tab/Fold",
-        "Samsung Cushion",
-        "Muted gentle Galaxy Fold/Tab tap"
+    SAMSUNG_S23(
+        "samsung_s23",
+        false,
+        "Galaxy S23 (UI 5)",
+        "សំឡេងស្រាលស្អាត Studio",
+        "Galaxy S23 (UI 5)",
+        "Crisp light One UI 5 tap"
     ),
-    IPHONE_TOCK(
-        "iphone_tock",
-        "iPhone iOS 18",
-        "សំឡេង Tock ច្បាស់ដើម iPhone",
-        "iPhone Tock (iOS 18)",
-        "Original iPhone Tock.caf click"
+    SAMSUNG_Z_FOLD(
+        "samsung_z_fold",
+        false,
+        "Galaxy Z Fold",
+        "សំឡេងស្ងប់ទន់អេក្រង់បត់",
+        "Galaxy Z Fold",
+        "Muted dual-chassis soft thud"
     ),
-    IPHONE_PRO(
-        "iphone_pro",
+    SAMSUNG_Z_FLIP(
+        "samsung_z_flip",
+        false,
+        "Galaxy Z Flip",
+        "សំឡេងរហ័សស្អាត Pocket Flip",
+        "Galaxy Z Flip",
+        "Snappy compact clamshell tap"
+    ),
+    SAMSUNG_TAB_S(
+        "samsung_tab_s",
+        false,
+        "Galaxy Tab S",
+        "សំឡេងធំទូលាយ Tablet",
+        "Galaxy Tab S",
+        "Wide hollow slate key resonance"
+    ),
+    SAMSUNG_NOTE(
+        "samsung_note",
+        false,
+        "Galaxy Note ដើម",
+        "សំឡេងច្បាស់បុរាណ Galaxy Note",
+        "Galaxy Note Classic",
+        "Clean crisp classic Note pop"
+    ),
+    SAMSUNG_RIPPLE(
+        "samsung_ripple",
+        false,
+        "Galaxy S Ripple",
+        "សំឡេងតំណក់ទឹក Nature UX",
+        "Galaxy S Ripple",
+        "Classic Galaxy S glass ripple"
+    ),
+    SAMSUNG_TOUCHWIZ(
+        "samsung_touchwiz",
+        false,
+        "Galaxy TouchWiz",
+        "សំឡេងភ្លឺច្បាស់ Samsung ដើម",
+        "Galaxy TouchWiz",
+        "Bright retro Samsung chime pop"
+    ),
+    // 10 iPhone Keyboard sounds
+    IPHONE_17_PRO(
+        "iphone_17_pro",
+        true,
+        "iPhone 17 Pro",
+        "សំឡេង Tock ណែនទំនើប iOS 19",
+        "iPhone 17 Pro",
+        "Tight unibody acoustic Tock"
+    ),
+    IPHONE_16_PRO(
+        "iphone_16_pro",
+        true,
         "iPhone 16 Pro",
-        "សំឡេងណែនស្រាល Titanium iOS",
+        "សំឡេង Titanium ច្បាស់ iOS 18",
         "iPhone 16 Pro",
-        "Tight titanium chassis iOS click"
+        "Original Titanium frame Tock"
     ),
-    IPHONE_CLASSIC(
-        "iphone_classic",
-        "iPhone Classic",
+    IPHONE_15_PRO(
+        "iphone_15_pro",
+        true,
+        "iPhone 15 Pro",
+        "សំឡេងធម្មជាតិស្អាត iOS 17",
+        "iPhone 15 Pro",
+        "Natural clean iOS 17 click"
+    ),
+    IPHONE_14_PRO(
+        "iphone_14_pro",
+        true,
+        "iPhone 14 Pro",
+        "សំឡេងប៉ះខ្លាំងល្មម Punchy",
+        "iPhone 14 Pro",
+        "Punchy glass-back Tock.caf"
+    ),
+    IPHONE_13(
+        "iphone_13",
+        true,
+        "iPhone 13 (iOS 15)",
+        "សំឡេងភ្លឺស្រួយ Apple Glass",
+        "iPhone 13 (iOS 15)",
+        "Bright snappy iOS 15 click"
+    ),
+    IPHONE_11(
+        "iphone_11",
+        true,
+        "iPhone 11 Liquid",
+        "សំឡេងកក់ក្ដៅរាងក្រាស់ iOS",
+        "iPhone 11 Liquid",
+        "Warm fuller aluminum iOS tap"
+    ),
+    IPHONE_X(
+        "iphone_x",
+        true,
+        "iPhone X (iOS 11)",
+        "សំឡេង Tock.caf ល្បីដើម",
+        "iPhone X (iOS 11)",
+        "Iconic classic iPhone X Tock"
+    ),
+    IPHONE_8(
+        "iphone_8",
+        true,
+        "iPhone 8 Classic",
         "សំឡេងចុចស្រួយច្បាស់ iOS ដើម",
-        "iPhone Classic",
-        "Bright crisp classic iOS Tock"
+        "iPhone 8 Classic",
+        "Sharp classic home-era Tock"
     ),
-    GBOARD_PIXEL(
-        "gboard_pixel",
-        "Gboard Pixel 9",
-        "សំឡេងចុចស្អាតទំនើប Google Pixel",
-        "Gboard (Pixel 9)",
-        "Clean matte Pixel 9 key tap"
+    IPHONE_SOFT(
+        "iphone_soft",
+        true,
+        "iPhone Soft Quiet",
+        "សំឡេង Tock ស្រាលស្ងាត់ពេលយប់",
+        "iPhone Soft Quiet",
+        "Hushed gentle late-night Tock"
     ),
-    GBOARD_MATERIAL(
-        "gboard_material",
-        "Gboard Material",
-        "សំឡេងមូលទន់ Android 15",
-        "Gboard Material",
-        "Rounded soft Android 15 click"
-    ),
-    GBOARD_AOSP(
-        "gboard_aosp",
-        "Gboard AOSP ដើម",
-        "សំឡេង KeypressStandard ដើម",
-        "Gboard AOSP Classic",
-        "Original Android KeypressStandard"
+    IPAD_PRO(
+        "ipad_pro",
+        true,
+        "iPad Pro Apple",
+        "សំឡេងទូលាយបែប iPadOS",
+        "iPad Pro Apple",
+        "Spacious resonant iPadOS Tock"
     );
 
     fun label(isEn: Boolean): String = if (isEn) labelEn else labelKm
@@ -182,8 +275,12 @@ enum class KeyboardSoundProfile(
     companion object {
         fun fromId(id: String?): KeyboardSoundProfile = when (id) {
             "oneui8", "oneui7", "samsung_oneui8" -> SAMSUNG_ONEUI8
-            "ios18", "ios", "iphone_tock" -> IPHONE_TOCK
-            "gboard", "gboard_pixel" -> GBOARD_PIXEL
+            "samsung_oneui6" -> SAMSUNG_S24
+            "samsung_galaxy_s" -> SAMSUNG_RIPPLE
+            "samsung_cushion" -> SAMSUNG_Z_FOLD
+            "ios18", "ios", "iphone_tock" -> IPHONE_16_PRO
+            "iphone_pro" -> IPHONE_15_PRO
+            "iphone_classic" -> IPHONE_8
             else -> entries.firstOrNull { it.id == id } ?: SAMSUNG_ONEUI8
         }
     }
@@ -833,7 +930,13 @@ object KhmerFlickLayout {
         "wife", "will", "win", "wind", "window", "winter", "wish", "with", "within", "without",
         "woman", "wonder", "wonderful", "word", "work", "worker", "world", "worry", "worth", "would",
         "write", "writer", "wrong", "year", "yellow", "yesterday", "yet", "young", "your", "yourself",
-        "zero", "zone", "i'm", "you're", "don't", "can't", "won't", "it's", "that's", "we're"
+        "zero", "zone", "i", "a", "am", "was", "were", "has", "had", "our",
+        "yeah", "yep", "nope", "afternoon", "working", "playing", "eating", "drinking", "sleeping",
+        "reading", "learning", "trying", "waiting", "watching", "coming", "making", "getting", "taking", "giving",
+        "i'm", "i've", "i'll", "i'd", "you're", "you've", "you'll", "don't", "can't", "won't",
+        "didn't", "doesn't", "isn't", "aren't", "wasn't", "weren't", "haven't", "hasn't", "couldn't", "wouldn't",
+        "shouldn't", "it's", "that's", "what's", "there's", "here's", "we're", "we've", "we'll", "they're",
+        "they've", "they'll"
     )
 
     private val englishCommonTypos: Map<String, String> = mapOf(
@@ -847,10 +950,15 @@ object KhmerFlickLayout {
         "hwat" to "what",
         "wht" to "what",
         "wehn" to "when",
+        "whn" to "when",
         "whre" to "where",
+        "wher" to "where",
         "yuo" to "you",
+        "yuor" to "your",
+        "yur" to "your",
         "youre" to "you're",
         "im" to "I'm",
+        "ive" to "I've",
         "dont" to "don't",
         "cant" to "can't",
         "wont" to "won't",
@@ -863,13 +971,18 @@ object KhmerFlickLayout {
         "wouldnt" to "wouldn't",
         "couldnt" to "couldn't",
         "shouldnt" to "shouldn't",
+        "whats" to "what's",
+        "thats" to "that's",
+        "theres" to "there's",
         "helo" to "hello",
         "hllo" to "hello",
         "helllo" to "hello",
         "thx" to "thanks",
         "thnks" to "thanks",
+        "thnaks" to "thanks",
         "thanx" to "thanks",
         "thnak" to "thank",
+        "thnk" to "thank",
         "plz" to "please",
         "pls" to "please",
         "plese" to "please",
@@ -878,11 +991,15 @@ object KhmerFlickLayout {
         "sorrry" to "sorry",
         "godd" to "good",
         "goood" to "good",
+        "grate" to "great",
+        "goodby" to "goodbye",
         "mornig" to "morning",
         "mroning" to "morning",
         "nigth" to "night",
+        "tonigth" to "tonight",
         "tomorow" to "tomorrow",
         "tommorow" to "tomorrow",
+        "yestday" to "yesterday",
         "becuase" to "because",
         "becasue" to "because",
         "beacuse" to "because",
@@ -901,25 +1018,90 @@ object KhmerFlickLayout {
         "beleive" to "believe",
         "seperate" to "separate",
         "definately" to "definitely",
+        "occured" to "occurred",
         "untill" to "until",
         "wich" to "which",
         "whcih" to "which",
         "wiht" to "with",
         "wtih" to "with",
         "frmo" to "from",
-        "form" to "from",
+        "fomr" to "from",
         "jsut" to "just",
         "konw" to "know",
         "knwo" to "know",
+        "knoe" to "know",
         "liek" to "like",
         "lvoe" to "love",
+        "lov" to "love",
         "maek" to "make",
         "tiem" to "time",
         "todya" to "today",
         "wnat" to "want",
+        "watn" to "want",
         "writting" to "writing",
+        "writte" to "write",
         "langauge" to "language",
-        "englsih" to "english"
+        "englsih" to "english",
+        "abotu" to "about",
+        "ahve" to "have",
+        "alwyas" to "always",
+        "beter" to "better",
+        "bussiness" to "business",
+        "calender" to "calendar",
+        "chcek" to "check",
+        "clcik" to "click",
+        "cna" to "can",
+        "comapny" to "company",
+        "coudl" to "could",
+        "diferent" to "different",
+        "enogh" to "enough",
+        "evry" to "every",
+        "exmaple" to "example",
+        "firts" to "first",
+        "forgt" to "forget",
+        "geting" to "getting",
+        "hlep" to "help",
+        "hwo" to "how",
+        "maby" to "maybe",
+        "nevr" to "never",
+        "nwo" to "now",
+        "opne" to "open",
+        "peopel" to "people",
+        "phto" to "photo",
+        "pohne" to "phone",
+        "probaly" to "probably",
+        "probly" to "probably",
+        "queston" to "question",
+        "qucik" to "quick",
+        "readey" to "ready",
+        "remembr" to "remember",
+        "rigth" to "right",
+        "scool" to "school",
+        "shoudl" to "should",
+        "simpel" to "simple",
+        "somethign" to "something",
+        "sometims" to "sometimes",
+        "speling" to "spelling",
+        "stroy" to "story",
+        "studnt" to "student",
+        "sucess" to "success",
+        "techer" to "teacher",
+        "thnik" to "think",
+        "thougth" to "thought",
+        "throught" to "through",
+        "togther" to "together",
+        "undrstand" to "understand",
+        "usally" to "usually",
+        "vrey" to "very",
+        "viedo" to "video",
+        "watr" to "water",
+        "weathr" to "weather",
+        "welcom" to "welcome",
+        "woek" to "work",
+        "wrok" to "work",
+        "wrold" to "world",
+        "woudl" to "would",
+        "yeas" to "yeah"
     )
 
     private val englishWordSet: Set<String> by lazy {
@@ -969,6 +1151,8 @@ object KhmerFlickLayout {
         Thread {
             try {
                 val rawList = ArrayList<String>(128000)
+                var prev: String? = null
+                var alreadySorted = true
                 appCtx.assets.open("en_us_dict.gz").use { rawIn ->
                     GZIPInputStream(rawIn).use { gzIn ->
                         BufferedReader(InputStreamReader(gzIn, Charsets.UTF_8)).use { reader ->
@@ -976,6 +1160,10 @@ object KhmerFlickLayout {
                             while (line != null) {
                                 val w = line.trim()
                                 if (w.isNotEmpty()) {
+                                    if (alreadySorted && prev != null && compareIgnoreCase(prev, w) > 0) {
+                                        alreadySorted = false
+                                    }
+                                    prev = w
                                     rawList.add(w)
                                 }
                                 line = reader.readLine()
@@ -985,7 +1173,9 @@ object KhmerFlickLayout {
                 }
                 val arr = rawList.toTypedArray()
                 rawList.clear()
-                arr.sortWith { a, b -> compareIgnoreCase(a, b) }
+                if (!alreadySorted) {
+                    arr.sortWith { a, b -> compareIgnoreCase(a, b) }
+                }
                 fullDictWords = arr
                 fullDictReady = true
             } catch (_: Throwable) {
@@ -1094,21 +1284,39 @@ object KhmerFlickLayout {
         return dp[m][n]
     }
 
+    fun cleanWordToken(raw: String): String = raw.trim { ch ->
+        ch.isWhitespace() ||
+            ch == '\u200B' ||
+            ch in setOf('?', '!', '.', ',', '។', '៖', 'ៈ', ';', ':', '"', '\'', '(', ')', '[', ']', '{', '}')
+    }
+
+    fun isValidLearnableWord(raw: String): Boolean {
+        val clean = cleanWordToken(raw)
+        if (clean.isEmpty() || clean.length > 24) return false
+        if (clean.any { it in '0'..'9' || it.code in 0x17E0..0x17E9 }) return false
+        val hasLetter = clean.any { it in 'A'..'Z' || it in 'a'..'z' || it.code in 0x1780..0x17DC }
+        if (!hasLetter) return false
+        if (clean.length < 2 && clean != "I" && clean != "i" && clean != "a") return false
+        return true
+    }
+
     fun autoCorrectEnglishWord(
         word: String,
-        customWords: Set<String> = emptySet(),
+        customWords: Collection<String> = emptySet(),
         wordFreq: Map<String, Int> = emptyMap()
     ): String? {
+        if (word == "i") return "I"
         if (word.length < 2) return null
+        if (word.any { it in '0'..'9' }) return null
         val lower = word.lowercase()
         if (customWords.any { it.equals(word, ignoreCase = true) }) return null
         if (englishWordSet.contains(lower) || (fullDictReady && containsExactIgnoreCase(fullDictWords, lower))) return null
 
         englishCommonTypos[lower]?.let { typoFix ->
-            return if (typoFix == "I'm" || typoFix == "Khmer") typoFix else matchCase(word, typoFix)
+            return if (typoFix[0] in 'A'..'Z') typoFix else matchCase(word, typoFix)
         }
 
-        val freqEn = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
+        val freqEn = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } && isValidLearnableWord(k) }
         val maxD = if (lower.length <= 4) 1 else 2
         val extraFull = collectFullDictFuzzyCandidates(lower, maxD)
         val seen = HashSet<String>(englishDictionary.size + extraFull.size + 32)
@@ -1130,7 +1338,7 @@ object KhmerFlickLayout {
             val d = damerauLevenshtein(lower, cLower, maxD)
             if (d <= maxD) {
                 val sameStart = if (cLower.firstOrNull() == lower.firstOrNull()) 25 else 0
-                val curatedBonus = if (englishWordSet.contains(cLower)) 12 else 0
+                val curatedBonus = if (englishWordSet.contains(cLower)) 15 else 0
                 val freqBonus = wordFreq[cand] ?: 0
                 val score = sameStart + curatedBonus + freqBonus - d * 40
                 if (d < bestDist || (d == bestDist && score > bestScore)) {
@@ -1143,13 +1351,226 @@ object KhmerFlickLayout {
         return bestWord?.let { matchCase(word, it) }
     }
 
+    private val englishSentenceStarters: List<String> = listOf(
+        "I", "Hello", "Hi", "Thank", "Please", "How", "What", "We", "You", "The",
+        "Good", "Yes", "No", "Sorry", "Can", "It's", "Today", "Let's"
+    )
+
+    private val khmerSentenceStarters: List<String> = listOf(
+        "សួស្តី", "ខ្ញុំ", "តើ", "បាទ", "ចាស", "សូម", "អរគុណ", "ថ្ងៃនេះ", "យើង", "គាត់", "មិន", "ល្អ"
+    )
+
+    private val nextWordBigramsEn: Map<String, List<String>> = mapOf(
+        "i" to listOf("am", "have", "will", "want", "need", "think", "like", "love", "can", "would", "know", "was"),
+        "i'm" to listOf("good", "fine", "sorry", "here", "ready", "going", "busy", "happy", "working", "tired"),
+        "i've" to listOf("been", "got", "had", "seen", "done"),
+        "i'll" to listOf("be", "go", "send", "call", "check", "try"),
+        "you" to listOf("are", "can", "have", "want", "need", "will", "should", "know", "look", "did"),
+        "you're" to listOf("welcome", "right", "amazing", "the", "very", "so", "good"),
+        "we" to listOf("are", "can", "will", "have", "need", "should", "want", "went"),
+        "they" to listOf("are", "were", "have", "will", "can", "want", "said"),
+        "he" to listOf("is", "was", "has", "will", "can", "said", "wants"),
+        "she" to listOf("is", "was", "has", "will", "can", "said", "wants"),
+        "it" to listOf("is", "was", "will", "works", "takes", "looks", "seems", "depends"),
+        "it's" to listOf("ok", "okay", "fine", "good", "great", "time", "not", "a"),
+        "that" to listOf("is", "was", "would", "will", "looks", "sounds", "means"),
+        "that's" to listOf("great", "good", "true", "fine", "why", "okay", "right"),
+        "this" to listOf("is", "morning", "week", "year", "one", "way", "weekend"),
+        "there" to listOf("is", "are", "was", "were", "will"),
+        "what" to listOf("is", "are", "do", "did", "time", "about", "happened", "a"),
+        "how" to listOf("are", "to", "much", "many", "do", "did", "about", "is", "was"),
+        "when" to listOf("will", "is", "are", "did", "do", "you", "we"),
+        "where" to listOf("are", "is", "did", "do", "can", "we", "you"),
+        "why" to listOf("did", "are", "is", "do", "not", "you"),
+        "who" to listOf("is", "are", "was", "will", "did", "knows"),
+        "hello" to listOf("everyone", "there", "my", "friend", "how"),
+        "hi" to listOf("there", "everyone", "how", "my"),
+        "thank" to listOf("you", "God", "everyone", "goodness"),
+        "thanks" to listOf("for", "a", "so", "very", "again"),
+        "good" to listOf("morning", "afternoon", "evening", "night", "luck", "job", "idea", "news"),
+        "have" to listOf("a", "to", "been", "you", "some", "fun", "lunch", "dinner"),
+        "has" to listOf("been", "to", "a", "the", "not"),
+        "had" to listOf("a", "to", "been", "no", "some"),
+        "do" to listOf("you", "not", "we", "they", "it", "this", "that"),
+        "did" to listOf("you", "not", "they", "it", "we"),
+        "don't" to listOf("know", "worry", "want", "have", "think", "forget", "need"),
+        "can" to listOf("you", "we", "I", "not", "help", "do", "get", "make"),
+        "can't" to listOf("wait", "believe", "find", "do", "help", "go"),
+        "will" to listOf("be", "you", "do", "have", "get", "go", "make", "come"),
+        "would" to listOf("you", "be", "like", "love", "have"),
+        "want" to listOf("to", "a", "some", "you", "me", "more"),
+        "need" to listOf("to", "a", "help", "some", "more", "you"),
+        "going" to listOf("to", "out", "home", "back", "on"),
+        "looking" to listOf("for", "forward", "at", "good", "great"),
+        "waiting" to listOf("for", "to", "on", "you"),
+        "love" to listOf("you", "this", "it", "to", "my"),
+        "like" to listOf("to", "this", "that", "it", "a"),
+        "miss" to listOf("you", "it", "my", "home"),
+        "sorry" to listOf("for", "to", "about", "I'm", "I"),
+        "please" to listOf("help", "wait", "send", "check", "let", "tell", "come", "call"),
+        "let" to listOf("me", "us", "know", "go", "see"),
+        "let's" to listOf("go", "see", "do", "talk", "meet", "try"),
+        "see" to listOf("you", "the", "what", "if", "how"),
+        "talk" to listOf("to", "about", "soon", "later"),
+        "call" to listOf("me", "you", "back", "later"),
+        "send" to listOf("me", "it", "a", "the"),
+        "check" to listOf("out", "it", "the", "this", "your"),
+        "happy" to listOf("birthday", "new", "to", "for", "with"),
+        "welcome" to listOf("to", "back", "home"),
+        "in" to listOf("the", "a", "my", "Cambodia", "Phnom", "English", "Khmer"),
+        "on" to listOf("the", "my", "your", "time", "Monday", "Friday"),
+        "at" to listOf("the", "home", "work", "school", "night"),
+        "to" to listOf("the", "be", "do", "go", "get", "make", "see", "you", "my"),
+        "for" to listOf("the", "you", "me", "a", "my", "this", "sure"),
+        "with" to listOf("you", "me", "the", "my", "us", "this"),
+        "from" to listOf("the", "Cambodia", "me", "home", "my"),
+        "about" to listOf("the", "it", "this", "that", "you"),
+        "the" to listOf("best", "same", "first", "next", "new", "world", "app", "phone", "time", "day"),
+        "a" to listOf("lot", "good", "great", "little", "few", "new", "bit"),
+        "my" to listOf("friend", "family", "phone", "home", "name", "work", "life"),
+        "your" to listOf("name", "phone", "work", "family", "time", "help"),
+        "our" to listOf("team", "family", "work", "plan", "app"),
+        "very" to listOf("good", "nice", "much", "happy", "well", "important", "fast"),
+        "so" to listOf("much", "good", "happy", "sorry", "nice", "fast"),
+        "too" to listOf("much", "many", "late", "bad", "hard", "fast"),
+        "yes" to listOf("please", "I", "it", "sure", "of"),
+        "no" to listOf("problem", "worries", "way", "thanks", "need"),
+        "are" to listOf("you", "we", "they", "there", "not", "good", "ok"),
+        "is" to listOf("it", "this", "that", "the", "a", "not", "good"),
+        "am" to listOf("good", "fine", "here", "going", "working", "ready"),
+        "khmer" to listOf("language", "keyboard", "easy", "people", "food")
+    )
+
+    private val nextWordBigramsKm: Map<String, List<String>> = mapOf(
+        "សួស្តី" to listOf("បង", "អូន", "អ្នក", "ទាំងអស់គ្នា", "មិត្តភក្តិ", "លោកគ្រូ", "អ្នកគ្រូ"),
+        "តើ" to listOf("អ្នក", "បង", "អូន", "មាន", "ថ្ងៃនេះ", "ពេលណា", "នៅឯណា", "ធ្វើអ្វី"),
+        "អ្នក" to listOf("សុខសប្បាយជាទេ", "នៅឯណា", "ទៅណា", "ធ្វើអ្វី", "ចង់", "អាច"),
+        "ខ្ញុំ" to listOf("សូម", "ចង់", "កំពុង", "បាន", "នឹង", "មិន", "ស្រលាញ់", "ទៅ", "នៅ", "មាន"),
+        "ខ្ញុំបាទ" to listOf("សូម", "អរគុណ", "ជម្រាបសួរ", "ចង់", "បាន"),
+        "នាងខ្ញុំ" to listOf("សូម", "អរគុណ", "ជម្រាបសួរ", "ចង់", "បាន"),
+        "យើង" to listOf("នឹង", "ត្រូវ", "អាច", "កំពុង", "ទៅ", "ចង់", "មាន"),
+        "គាត់" to listOf("កំពុង", "បាន", "នឹង", "មិន", "ទៅ", "នៅ", "មាន"),
+        "គេ" to listOf("កំពុង", "បាន", "នឹង", "មិន", "ទៅ", "មាន"),
+        "សូម" to listOf("អរគុណ", "ជួយ", "ទោស", "ស្វាគមន៍", "មេត្តា", "អភ័យទោស", "អញ្ជើញ"),
+        "សុំ" to listOf("ទោស", "ជួយ", "សួរ", "មើល", "យក", "ទឹក"),
+        "អរគុណ" to listOf("ច្រើន", "បង", "អូន", "អ្នក", "ណាស់", "សម្រាប់"),
+        "ជម្រាប" to listOf("សួរ", "លា"),
+        "សុខសប្បាយ" to listOf("ជាទេ", "ទេ", "ធម្មតា"),
+        "មិន" to listOf("អីទេ", "បាន", "ដឹង", "ចង់", "មាន", "អាច", "ទៅ", "មែនទេ"),
+        "កំពុង" to listOf("ធ្វើការ", "រៀន", "ញ៉ាំ", "ទៅ", "មើល", "ដើរ", "និយាយ", "រង់ចាំ"),
+        "ចង់" to listOf("ទៅ", "ញ៉ាំ", "ទិញ", "រៀន", "ដឹង", "និយាយ", "ធ្វើ", "ជួប"),
+        "ត្រូវ" to listOf("ការ", "ទៅ", "ធ្វើ", "ហើយ", "តែ", "ចាំ"),
+        "បាន" to listOf("ហើយ", "ទេ", "មក", "ទៅ", "ឃើញ", "ទទួល"),
+        "មាន" to listOf("អ្វី", "ទេ", "ការងារ", "បញ្ហា", "ពេល", "ច្រើន", "លុយ"),
+        "ទៅ" to listOf("ផ្ទះ", "ធ្វើការ", "សាលារៀន", "ផ្សារ", "លេង", "ណា", "ជាមួយ"),
+        "មក" to listOf("ពី", "ដល់", "លេង", "វិញ", "ទីនេះ", "ផ្ទះ"),
+        "នៅ" to listOf("ផ្ទះ", "កន្លែង", "ទីនេះ", "ភ្នំពេញ", "សាលា", "ឯណា"),
+        "ធ្វើ" to listOf("ការ", "អ្វី", "បាន", "ល្អ", "ម្ហូប"),
+        "ញ៉ាំ" to listOf("បាយ", "អាហារ", "អី", "ហើយនៅ"),
+        "និយាយ" to listOf("ជាមួយ", "ពី", "គ្នា", "លេង", "ការពិត"),
+        "ល្អ" to listOf("ណាស់", "ហើយ", "ទេ", "ច្រើន"),
+        "ថ្ងៃនេះ" to listOf("ខ្ញុំ", "យើង", "មាន", "ការងារ"),
+        "ថ្ងៃស្អែក" to listOf("ខ្ញុំ", "យើង", "ជួបគ្នា", "ទៅ"),
+        "ពេល" to listOf("នេះ", "ណា", "ព្រឹក", "ល្ងាច", "យប់", "ទំនេរ"),
+        "ភាសា" to listOf("ខ្មែរ", "អង់គ្លេស"),
+        "ក្តារចុច" to listOf("ខ្មែរ", "ងាយស្រួល"),
+        "រីករាយ" to listOf("ថ្ងៃ", "ពេល", "ជាមួយ"),
+        "សំណាង" to listOf("ល្អ"),
+        "បង" to listOf("សុខសប្បាយជាទេ", "នៅឯណា", "ចង់", "ទៅ"),
+        "អូន" to listOf("សុខសប្បាយជាទេ", "នៅឯណា", "ចង់", "ទៅ")
+    )
+
+    fun predictNextWords(
+        textBeforeCursor: String,
+        mode: KeyboardMode,
+        customWords: Collection<String> = emptySet(),
+        wordFreq: Map<String, Int> = emptyMap(),
+        bigramFreq: Map<String, Int> = emptyMap()
+    ): List<String> {
+        val isEn = mode == KeyboardMode.ENGLISH
+        val trimmedEnd = textBeforeCursor.trimEnd { it.isWhitespace() || it == '\u200B' }
+        val out = ArrayList<String>(14)
+        val seen = HashSet<String>(24)
+
+        fun pushNext(w: String) {
+            val clean = w.trim()
+            if (clean.isEmpty()) return
+            if (seen.add(clean.lowercase())) {
+                out.add(clean)
+            }
+        }
+
+        if (trimmedEnd.isEmpty() || trimmedEnd.last() in setOf('.', '?', '!', '។', '\n')) {
+            val starters = if (isEn) englishSentenceStarters else khmerSentenceStarters
+            starters.forEach(::pushNext)
+            customWords
+                .filter { w ->
+                    isValidLearnableWord(w) &&
+                        if (isEn) w.any { it in 'a'..'z' || it in 'A'..'Z' } else w.any { it.code in 0x1780..0x17DC }
+                }
+                .take(6)
+                .forEach(::pushNext)
+            return out.take(14)
+        }
+
+        val lastTokenRaw = trimmedEnd.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
+        val prevWord = cleanWordToken(lastTokenRaw)
+        val prevLower = prevWord.lowercase()
+
+        // 1. User-learned bigram transitions
+        bigramFreq.entries
+            .filter { it.key.startsWith("${prevLower}\t") }
+            .sortedByDescending { it.value }
+            .map { it.key.substring(prevLower.length + 1) }
+            .filter { isValidLearnableWord(it) && !it.equals(prevWord, ignoreCase = true) }
+            .forEach(::pushNext)
+
+        // 2. Curated language-specific bigrams
+        if (isEn) {
+            nextWordBigramsEn[prevLower]?.forEach(::pushNext)
+        } else {
+            (nextWordBigramsKm[prevWord] ?: nextWordBigramsKm[prevLower])?.forEach(::pushNext)
+        }
+
+        // 3. Frequent valid user words & saved words
+        wordFreq.entries
+            .filter { (w, c) ->
+                c > 0 &&
+                    isValidLearnableWord(w) &&
+                    !w.equals(prevWord, ignoreCase = true) &&
+                    if (isEn) w.any { it in 'a'..'z' || it in 'A'..'Z' } else w.any { it.code in 0x1780..0x17DC }
+            }
+            .sortedByDescending { it.value }
+            .forEach { pushNext(it.key) }
+
+        customWords
+            .filter { w ->
+                isValidLearnableWord(w) &&
+                    !w.equals(prevWord, ignoreCase = true) &&
+                    if (isEn) w.any { it in 'a'..'z' || it in 'A'..'Z' } else w.any { it.code in 0x1780..0x17DC }
+            }
+            .forEach(::pushNext)
+
+        val starters = if (isEn) englishSentenceStarters else khmerSentenceStarters
+        starters.filter { !it.equals(prevWord, ignoreCase = true) }.forEach(::pushNext)
+
+        return out.take(14)
+    }
+
     fun suggestWords(
         prefix: String,
         mode: KeyboardMode,
-        customWords: Set<String> = emptySet(),
-        wordFreq: Map<String, Int> = emptyMap()
+        customWords: Collection<String> = emptySet(),
+        wordFreq: Map<String, Int> = emptyMap(),
+        bigramFreq: Map<String, Int> = emptyMap(),
+        textBeforeCursor: String = prefix
     ): List<String> {
-        if (prefix.isEmpty()) return emptyList()
+        if (prefix.isEmpty()) {
+            return predictNextWords(textBeforeCursor, mode, customWords, wordFreq, bigramFreq)
+        }
+
+        val validCustom = customWords.filter { isValidLearnableWord(it) }
+        val customSet = validCustom.toHashSet()
 
         fun rank(candidates: List<String>): List<String> {
             val unique = candidates.distinct()
@@ -1157,42 +1578,74 @@ object KhmerFlickLayout {
             unique.forEachIndexed { idx, w -> indexMap[w] = idx }
             return unique.sortedWith(
                 compareBy<String> { if (it.length > 18) 1 else 0 }
-                    .thenByDescending { if (customWords.contains(it)) 1 else 0 }
+                    .thenByDescending { if (customSet.contains(it)) 1 else 0 }
                     .thenByDescending { wordFreq[it] ?: 0 }
                     .thenBy { indexMap[it] ?: 0 }
             ).take(18)
         }
 
         if (mode == KeyboardMode.ENGLISH) {
+            if (prefix.any { it in '0'..'9' } && prefix.none { it in 'a'..'z' || it in 'A'..'Z' }) {
+                return emptyList()
+            }
             val lower = prefix.lowercase()
-            val freqKeys = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
-            val pool = (customWords.toList() + freqKeys + englishDictionary).distinct()
+            val freqKeys = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } && isValidLearnableWord(k) }
+            val customEn = validCustom.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
+            val pool = (customEn + freqKeys + englishDictionary).distinct()
             val out = mutableListOf<String>()
-            englishCommonTypos[lower]?.let { out.add(matchCase(prefix, it)) }
+            val seenLower = HashSet<String>(24)
+
+            fun pushUnique(w: String) {
+                if (seenLower.add(w.lowercase())) {
+                    out.add(w)
+                }
+            }
+
+            val isKnown = englishWordSet.contains(lower) ||
+                (fullDictReady && containsExactIgnoreCase(fullDictWords, lower)) ||
+                customEn.any { it.equals(prefix, ignoreCase = true) }
+            if (!isKnown && prefix.length >= 2) {
+                val typoFix = englishCommonTypos[lower]
+                if (typoFix != null) {
+                    pushUnique(if (typoFix[0] in 'A'..'Z') typoFix else matchCase(prefix, typoFix))
+                } else {
+                    val spellFix = autoCorrectEnglishWord(prefix, customEn, wordFreq)
+                    if (spellFix != null && !spellFix.equals(prefix, ignoreCase = true)) {
+                        pushUnique(spellFix)
+                    }
+                }
+            }
+
             val curatedPrefix = rank(pool.filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) })
-            out.addAll(curatedPrefix)
+            curatedPrefix.forEach { pushUnique(matchCase(prefix, it)) }
 
             if (out.size < 18 && fullDictReady) {
                 val words = fullDictWords
                 val startIdx = binarySearchPrefix(words, lower)
-                val fullMatches = ArrayList<String>(16)
+                val fullMatches = ArrayList<String>(32)
                 var scanned = 0
                 var i = startIdx
-                while (i < words.size && scanned < 350) {
+                while (i < words.size && scanned < 1500) {
                     val word = words[i]
                     if (!startsWithIgnoreCase(word, lower)) break
                     scanned++
-                    if (!word.equals(lower, ignoreCase = true) && !word.contains(' ') && word.length <= 18) {
+                    if (!word.equals(lower, ignoreCase = true) &&
+                        !seenLower.contains(word.lowercase()) &&
+                        word.length <= 18 &&
+                        word.all { it in 'a'..'z' || it in 'A'..'Z' || it == '\'' }
+                    ) {
                         fullMatches.add(word)
                     }
                     i++
                 }
-                val sortedFull = fullMatches.sortedWith(compareBy<String> { it.length }.thenBy { it.lowercase() })
+                val sortedFull = fullMatches.sortedWith(
+                    compareBy<String> { if (it == it.lowercase()) 0 else 1 }
+                        .thenBy { it.length }
+                        .thenBy { it.lowercase() }
+                )
                 for (cand in sortedFull) {
-                    if (out.none { it.equals(cand, ignoreCase = true) }) {
-                        out.add(cand)
-                        if (out.size >= 18) break
-                    }
+                    pushUnique(matchCase(prefix, cand))
+                    if (out.size >= 18) break
                 }
             }
 
@@ -1200,7 +1653,7 @@ object KhmerFlickLayout {
                 val maxD = if (prefix.length <= 4) 1 else 2
                 val fuzzyPool = (pool + collectFullDictFuzzyCandidates(lower, maxD)).distinct()
                 val fuzzy = fuzzyPool
-                    .filter { !it.equals(prefix, ignoreCase = true) }
+                    .filter { !it.equals(prefix, ignoreCase = true) && !seenLower.contains(it.lowercase()) }
                     .mapNotNull { w ->
                         val d = damerauLevenshtein(lower, w.lowercase(), maxD)
                         if (d <= maxD) w to d else null
@@ -1212,17 +1665,21 @@ object KhmerFlickLayout {
                     )
                     .map { matchCase(prefix, it.first) }
                 for (cand in fuzzy) {
-                    if (out.none { it.equals(cand, ignoreCase = true) }) {
-                        out.add(cand)
-                        if (out.size >= 18) break
-                    }
+                    pushUnique(cand)
+                    if (out.size >= 18) break
                 }
             }
-            return out.distinct().take(18)
+            return out.take(18)
         }
 
-        val freqKhKeys = wordFreq.keys.filter { k -> k.none { it in 'a'..'z' || it in 'A'..'Z' } }
-        val pool = (customWords.toList() + freqKhKeys + khmerDictionary).distinct()
+        if (prefix.any { it in '0'..'9' || it.code in 0x17E0..0x17E9 } &&
+            prefix.none { it.code in 0x1780..0x17DC }
+        ) {
+            return emptyList()
+        }
+        val freqKhKeys = wordFreq.keys.filter { k -> k.any { it.code in 0x1780..0x17DC } && isValidLearnableWord(k) }
+        val customKh = validCustom.filter { k -> k.any { it.code in 0x1780..0x17DC } }
+        val pool = (customKh + freqKhKeys + khmerDictionary).distinct()
         val matches = pool.filter { it.startsWith(prefix) && it != prefix }
         if (matches.isNotEmpty()) return rank(matches)
         return rank(pool.filter { it.contains(prefix) && it != prefix })

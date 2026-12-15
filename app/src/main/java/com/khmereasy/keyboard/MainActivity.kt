@@ -1775,36 +1775,38 @@ class MainActivity : AppCompatActivity() {
             """
                 • Tap = Type top character
                 • Flick Down = Type bottom character
+                • Long-press ។ = Insert Khmer ៈ punctuation
                 • Single tap Space = Insert space
                 • Swipe Space left/right = Switch Language (Khmer ↔ English)
                 • Hold Space & slide left/right = Move cursor
-                • Double-tap Space quickly = Save last typed word
+                • Built-in Next-Word Prediction & English Spell Check (100k+ words) work automatically
                 • Swipe left across keyboard = Delete 1 character
                 • Open App or tap Palette button = Switch Themes, set Photo/GIF, Crop/Zoom & customize top/bottom key text colors per theme
                 • Two-finger swipe up/down = Show or hide the Number Row
-                • Tap ⚙ on suggestion bar = Clipboard, Saved, Sound & Vibration, Size, and Keyboard Mode (Standard Keyboard, Gesture Keyboard, Floating Keyboard)
+                • Tap ⚙ on suggestion bar = Clipboard, Saved (tap '+ Save' to save a word), 20 Samsung & iPhone Sounds, Size, and Keyboard Mode
             """.trimIndent()
         } else {
             """
                 • ចុចធម្មតា = វាយអក្សរខាងលើ
                 • អូសចុះក្រោម = វាយអក្សរខាងក្រោម
+                • សង្កត់ ។ យូរបន្តិច = វាយសញ្ញា ៈ
                 • ចុចដកឃ្លាម្ដង = ដកឃ្លាធម្មតា
                 • អូសដកឃ្លាទៅឆ្វេង ឬស្ដាំ = ប្ដូរភាសា (ខ្មែរ ↔ អង់គ្លេស)
                 • សង្កត់ដកឃ្លាឱ្យជាប់ រួចអូសឆ្វេង/ស្ដាំ = ផ្លាស់ទីទស្សន៍ទ្រនិច
-                • ចុចលឿនលើដកឃ្លា ២ដង = រក្សាទុកពាក្យដែលបានវាយ
+                • ព្យាករណ៍ពាក្យបន្ទាប់ & អក្ខរាវិរុទ្ធ English (១០០,០០០+ ពាក្យ) ដំណើរការដោយស្វ័យប្រវត្តិ
                 • អូសលើផ្ទៃក្តារចុចទៅឆ្វេង = លុបអក្សរ ១ តួ
                 • បើកកម្មវិធី ឬចុចប៊ូតុងពណ៌ = ប្តូរផ្ទៃ, ដាក់រូបភាព/រូបចលនា, កាត់/ពង្រីក និងពណ៌អក្សរលើ/ក្រោមតាមផ្ទៃនីមួយៗ
                 • អូសម្រាមដៃ ២ ចុះ/ឡើង = បិទ ឬបើកជួរលេខ
-                • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = ក្តារតម្បៀតខ្ទាស់, រក្សាទុក, សំឡេង & រំញ័រ, ទំហំ និងទម្រង់ក្តារចុច (Standard Keyboard, Gesture Keyboard, Floating Keyboard)
+                • ចុច ⚙ កៀនឆ្វេងបន្ទាត់ទស្សទាយ = ក្តារតម្បៀតខ្ទាស់, រក្សាទុក (ចុច '+ រក្សាទុក'), សំឡេង Samsung & iPhone ២០ជម្រើស, ទំហំ និងទម្រង់ក្តារចុច
             """.trimIndent()
         }
 
         AlertDialog.Builder(this)
             .setTitle(
                 if (isEn) {
-                    "Khmer Easy Keyboard v1.5.1 Guide"
+                    "Khmer Easy Keyboard v1.5.2 Guide"
                 } else {
-                    "របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.5.1"
+                    "របៀបប្រើប្រាស់ Khmer Easy Keyboard v1.5.2"
                 }
             )
             .setMessage(guide)

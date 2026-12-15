@@ -69,7 +69,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun onEnter()
         fun onMoveCursor(delta: Int)
         fun onApplySuggestion(word: String)
-        fun onSaveLastWord()
+        fun getCurrentWordBeforeCursor(): String?
+        fun onSaveWord(word: String): Boolean
         fun onThemeChanged(theme: KeyboardTheme)
         fun getSavedWords(): List<String>
         fun onDeleteSavedWord(word: String)
@@ -116,7 +117,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var soundVolume: Float = 0.75f
     private var vibrationEnabled: Boolean = true
     private var vibrationStrength: Float = 0.55f
-    private var englishAutoSpell: Boolean = false
+    private var englishAutoSpell: Boolean = true
 
     private val cachedVibrator: Vibrator? by lazy {
         try {
@@ -218,12 +219,12 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var primaryPointerId: Int = -1
     private var longPressTargetPointerId: Int = -1
     private var spaceLongPressTargetId: Int = -1
+    private var punctLongPressTargetId: Int = -1
     private var spaceCursorMode = false
     private var spaceCursorPointerId: Int = -1
     private var spaceCursorLastX = 0f
     private var spaceCursorAccDx = 0f
     private val spaceCursorStepPx = 11f * density
-    private var lastSpaceTapMs = 0L
     private var twoFingerTrackActive = false
     private var twoFingerGestureLocked = false
     private var suppressTouchUntilAllUp = false
@@ -263,6 +264,23 @@ class FlickKeyboardView @JvmOverloads constructor(
             invalidate()
         }
     }
+    private val longPressPunctRunnable = Runnable {
+        val current = pointerStates[punctLongPressTargetId]
+        if (current != null &&
+            !current.cancelled &&
+            !current.committed &&
+            current.keyRect.key.role == KeyRole.SPACE_RIGHT_PUNCT &&
+            current.dragState == DragState.TAP &&
+            !isEnglishEffective() &&
+            current.keyRect.key.top == "។"
+        ) {
+            current.longPressHandled = true
+            performKeyVibration(kind = 2)
+            showPreview(current.keyRect, "ៈ", isAccent = true)
+            listener?.onCommitText("ៈ")
+            invalidate()
+        }
+    }
     private val longPressSpaceCursorRunnable = Runnable {
         val current = pointerStates[spaceLongPressTargetId]
         if (current != null &&
@@ -275,7 +293,6 @@ class FlickKeyboardView @JvmOverloads constructor(
             spaceCursorPointerId = current.pointerId
             spaceCursorLastX = current.lastX
             spaceCursorAccDx = 0f
-            lastSpaceTapMs = 0L
             performKeyVibration(kind = 2)
             invalidate()
         }
@@ -864,7 +881,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     fun setEnglishAutoSpellEnabled(enabled: Boolean) {
-        englishAutoSpell = false
+        englishAutoSpell = true
     }
 
     fun setNumberRowVisible(visible: Boolean, animate: Boolean = false) {
@@ -1015,20 +1032,30 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun writeProfileWav(profile: KeyboardSoundProfile, roleKey: String): String? {
         return try {
-            val file = File(context.cacheDir, "kb_snd_v7_${profile.id}_$roleKey.wav")
+            val file = File(context.cacheDir, "kb_snd_v8_${profile.id}_$roleKey.wav")
             if (file.exists() && file.length() > 64L) return file.absolutePath
             val sampleRate = 44100
             val durMs = when (profile) {
                 KeyboardSoundProfile.SAMSUNG_ONEUI8 -> 15
-                KeyboardSoundProfile.SAMSUNG_ONEUI6 -> 14
-                KeyboardSoundProfile.SAMSUNG_GALAXY_S -> 16
-                KeyboardSoundProfile.SAMSUNG_CUSHION -> 13
-                KeyboardSoundProfile.IPHONE_TOCK -> 18
-                KeyboardSoundProfile.IPHONE_PRO -> 15
-                KeyboardSoundProfile.IPHONE_CLASSIC -> 16
-                KeyboardSoundProfile.GBOARD_MATERIAL -> 11
-                KeyboardSoundProfile.GBOARD_AOSP -> 10
-                KeyboardSoundProfile.GBOARD_PIXEL -> 9
+                KeyboardSoundProfile.SAMSUNG_S25_ULTRA -> 14
+                KeyboardSoundProfile.SAMSUNG_S24 -> 14
+                KeyboardSoundProfile.SAMSUNG_S23 -> 13
+                KeyboardSoundProfile.SAMSUNG_Z_FOLD -> 13
+                KeyboardSoundProfile.SAMSUNG_Z_FLIP -> 12
+                KeyboardSoundProfile.SAMSUNG_TAB_S -> 17
+                KeyboardSoundProfile.SAMSUNG_NOTE -> 14
+                KeyboardSoundProfile.SAMSUNG_RIPPLE -> 16
+                KeyboardSoundProfile.SAMSUNG_TOUCHWIZ -> 15
+                KeyboardSoundProfile.IPHONE_17_PRO -> 14
+                KeyboardSoundProfile.IPHONE_16_PRO -> 15
+                KeyboardSoundProfile.IPHONE_15_PRO -> 16
+                KeyboardSoundProfile.IPHONE_14_PRO -> 17
+                KeyboardSoundProfile.IPHONE_13 -> 16
+                KeyboardSoundProfile.IPHONE_11 -> 18
+                KeyboardSoundProfile.IPHONE_X -> 17
+                KeyboardSoundProfile.IPHONE_8 -> 16
+                KeyboardSoundProfile.IPHONE_SOFT -> 15
+                KeyboardSoundProfile.IPAD_PRO -> 19
             }
             val numSamples = (sampleRate * durMs) / 1000
             val dataBytes = numSamples * 2
@@ -1090,157 +1117,177 @@ class FlickKeyboardView @JvmOverloads constructor(
             val isSpace = roleKey == "space"
             val isDel = roleKey == "del"
 
-            when (profile) {
-                KeyboardSoundProfile.SAMSUNG_ONEUI8,
-                KeyboardSoundProfile.SAMSUNG_ONEUI6,
-                KeyboardSoundProfile.SAMSUNG_GALAXY_S,
-                KeyboardSoundProfile.SAMSUNG_CUSHION -> {
-                    val isGalaxyClassic = profile == KeyboardSoundProfile.SAMSUNG_GALAXY_S
-                    val isOneUi6 = profile == KeyboardSoundProfile.SAMSUNG_ONEUI6
-                    val isCushion = profile == KeyboardSoundProfile.SAMSUNG_CUSHION
-                    val f0 = when {
-                        isGalaxyClassic -> if (isDel) 760.0 else if (isSpace) 680.0 else if (isMod) 820.0 else 920.0
-                        isOneUi6 -> if (isDel) 510.0 else if (isSpace) 455.0 else if (isMod) 540.0 else 615.0
-                        isCushion -> if (isDel) 430.0 else if (isSpace) 380.0 else if (isMod) 455.0 else 495.0
-                        else -> if (isDel) 590.0 else if (isSpace) 520.0 else if (isMod) 640.0 else 730.0
+            if (!profile.isIphone) {
+                // 10 Samsung Galaxy Keyboard acoustic models
+                val pitchShift = when {
+                    isDel -> 0.81
+                    isSpace -> 0.71
+                    isMod -> 0.88
+                    else -> 1.0
+                }
+                val baseStart: Double
+                val baseEnd: Double
+                val sweepTau: Double
+                val harmMult: Double
+                val harmGain: Double
+                val bodyWeight: Double
+                val tapFcBase: Double
+                val tapQ: Double
+                val tapWeight: Double
+                val attackTau: Double
+                when (profile) {
+                    KeyboardSoundProfile.SAMSUNG_S25_ULTRA -> {
+                        baseStart = 665.0; baseEnd = 340.0; sweepTau = 0.0031; harmMult = 1.85
+                        harmGain = 0.18; bodyWeight = 0.80; tapFcBase = 2350.0; tapQ = 1.9; tapWeight = 0.25; attackTau = 0.00028
                     }
-                    val f1 = when {
-                        isGalaxyClassic -> if (isDel) 460.0 else if (isSpace) 400.0 else if (isMod) 490.0 else 540.0
-                        isOneUi6 -> if (isDel) 250.0 else if (isSpace) 210.0 else if (isMod) 270.0 else 295.0
-                        isCushion -> if (isDel) 195.0 else if (isSpace) 165.0 else if (isMod) 205.0 else 220.0
-                        else -> if (isDel) 305.0 else if (isSpace) 265.0 else if (isMod) 335.0 else 385.0
+                    KeyboardSoundProfile.SAMSUNG_S24 -> {
+                        baseStart = 615.0; baseEnd = 295.0; sweepTau = 0.0034; harmMult = 1.98
+                        harmGain = 0.20; bodyWeight = 0.82; tapFcBase = 1950.0; tapQ = 1.8; tapWeight = 0.27; attackTau = 0.00030
                     }
-                    val tapExc = DoubleArray(numSamples)
-                    var seed = 0x13579BDFL
-                    for (i in 0 until numSamples) {
-                        val t = i.toDouble() / sampleRate.toDouble()
-                        seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
-                        val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
-                        tapExc[i] = noise * exp(-t / 0.0008)
+                    KeyboardSoundProfile.SAMSUNG_S23 -> {
+                        baseStart = 790.0; baseEnd = 410.0; sweepTau = 0.0029; harmMult = 2.02
+                        harmGain = 0.24; bodyWeight = 0.78; tapFcBase = 2950.0; tapQ = 1.7; tapWeight = 0.29; attackTau = 0.00024
                     }
-                    val tapFc = when {
-                        isGalaxyClassic -> 1550.0
-                        isCushion -> 1600.0
-                        isOneUi6 -> 1950.0
-                        isSpace -> 2100.0
-                        else -> 2750.0
+                    KeyboardSoundProfile.SAMSUNG_Z_FOLD -> {
+                        baseStart = 495.0; baseEnd = 220.0; sweepTau = 0.0036; harmMult = 1.75
+                        harmGain = 0.12; bodyWeight = 0.74; tapFcBase = 1550.0; tapQ = 1.7; tapWeight = 0.19; attackTau = 0.00045
                     }
-                    val tapFiltered = runBiquad(tapFc, if (isGalaxyClassic) 2.6 else 1.8, tapExc)
-                    var ph1 = 0.0
-                    var ph2 = 0.0
-                    val sweepTau = if (isGalaxyClassic) 0.0044 else 0.0032
-                    val attackTau = if (isCushion) 0.00045 else 0.00028
-                    val harmMult = if (isGalaxyClassic) 1.62 else 1.98
-                    val harmGain = if (isGalaxyClassic) 0.28 else if (isCushion) 0.12 else 0.22
-                    val tapWeight = if (isCushion) 0.18 else 0.28
-                    val masterAmp = if (isCushion) 18500.0 else 21000.0
-                    for (i in 0 until numSamples) {
-                        val t = i.toDouble() / sampleRate.toDouble()
-                        val freq = f1 + (f0 - f1) * exp(-t / sweepTau)
-                        ph1 += 2.0 * PI * freq / sampleRate.toDouble()
-                        ph2 += 2.0 * PI * (freq * harmMult) / sampleRate.toDouble()
-                        val attack = 1.0 - exp(-t / attackTau)
-                        val bodyEnv = exp(-t / 0.0042)
-                        val harmEnv = exp(-t / 0.0022)
-                        val tone = ((if (isSpace) 0.88 else 0.80) * sin(ph1) * bodyEnv + harmGain * sin(ph2) * harmEnv) * attack
-                        val rawSample = (tone + tapWeight * tapFiltered[i]) * masterAmp
-                        putShortLE(44 + i * 2, rawSample.toInt().coerceIn(-32767, 32767))
+                    KeyboardSoundProfile.SAMSUNG_Z_FLIP -> {
+                        baseStart = 840.0; baseEnd = 455.0; sweepTau = 0.0026; harmMult = 2.05
+                        harmGain = 0.26; bodyWeight = 0.76; tapFcBase = 3150.0; tapQ = 2.0; tapWeight = 0.30; attackTau = 0.00022
+                    }
+                    KeyboardSoundProfile.SAMSUNG_TAB_S -> {
+                        baseStart = 545.0; baseEnd = 255.0; sweepTau = 0.0040; harmMult = 1.68
+                        harmGain = 0.17; bodyWeight = 0.84; tapFcBase = 1700.0; tapQ = 2.1; tapWeight = 0.22; attackTau = 0.00035
+                    }
+                    KeyboardSoundProfile.SAMSUNG_NOTE -> {
+                        baseStart = 710.0; baseEnd = 370.0; sweepTau = 0.0032; harmMult = 1.90
+                        harmGain = 0.23; bodyWeight = 0.79; tapFcBase = 2500.0; tapQ = 2.2; tapWeight = 0.27; attackTau = 0.00026
+                    }
+                    KeyboardSoundProfile.SAMSUNG_RIPPLE -> {
+                        baseStart = 920.0; baseEnd = 540.0; sweepTau = 0.0044; harmMult = 1.62
+                        harmGain = 0.29; bodyWeight = 0.80; tapFcBase = 1550.0; tapQ = 2.6; tapWeight = 0.28; attackTau = 0.00028
+                    }
+                    KeyboardSoundProfile.SAMSUNG_TOUCHWIZ -> {
+                        baseStart = 1020.0; baseEnd = 610.0; sweepTau = 0.0038; harmMult = 1.50
+                        harmGain = 0.31; bodyWeight = 0.76; tapFcBase = 3250.0; tapQ = 2.4; tapWeight = 0.29; attackTau = 0.00022
+                    }
+                    else -> {
+                        // SAMSUNG_ONEUI8
+                        baseStart = 730.0; baseEnd = 385.0; sweepTau = 0.0032; harmMult = 1.98
+                        harmGain = 0.22; bodyWeight = 0.80; tapFcBase = 2750.0; tapQ = 1.8; tapWeight = 0.28; attackTau = 0.00028
                     }
                 }
-                KeyboardSoundProfile.IPHONE_TOCK,
-                KeyboardSoundProfile.IPHONE_PRO,
-                KeyboardSoundProfile.IPHONE_CLASSIC -> {
-                    val isPro = profile == KeyboardSoundProfile.IPHONE_PRO
-                    val isClassic = profile == KeyboardSoundProfile.IPHONE_CLASSIC
-                    val exc = DoubleArray(numSamples)
-                    var seed = if (isDel) 0x3579BDF1L else if (isMod) 0x19283745L else 0x2468ACE1L
-                    val envTau = if (isPro) 0.0019 else 0.0026
-                    for (i in 0 until numSamples) {
-                        val t = i.toDouble() / sampleRate.toDouble()
-                        seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
-                        val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
-                        val spike = when (i) {
-                            0 -> 1.0
-                            1 -> 0.62
-                            2 -> 0.25
-                            else -> 0.0
-                        }
-                        val env = exp(-t / envTau)
-                        val tr = exp(-t / 0.0011)
-                        exc[i] = (spike * 0.72 + noise * 0.65 * tr) * env
+                val f0 = baseStart * pitchShift
+                val f1 = baseEnd * pitchShift
+                val tapExc = DoubleArray(numSamples)
+                var seed = 0x13579BDFL
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate.toDouble()
+                    seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                    val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
+                    tapExc[i] = noise * exp(-t / 0.0008)
+                }
+                val tapFiltered = runBiquad(if (isSpace) tapFcBase * 0.78 else tapFcBase, tapQ, tapExc)
+                var ph1 = 0.0
+                var ph2 = 0.0
+                val masterAmp = if (profile == KeyboardSoundProfile.SAMSUNG_Z_FOLD) 18500.0 else 21000.0
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate.toDouble()
+                    val freq = f1 + (f0 - f1) * exp(-t / sweepTau)
+                    ph1 += 2.0 * PI * freq / sampleRate.toDouble()
+                    ph2 += 2.0 * PI * (freq * harmMult) / sampleRate.toDouble()
+                    val attack = 1.0 - exp(-t / attackTau)
+                    val bodyEnv = exp(-t / 0.0042)
+                    val harmEnv = exp(-t / 0.0022)
+                    val tone = ((if (isSpace) bodyWeight + 0.08 else bodyWeight) * sin(ph1) * bodyEnv + harmGain * sin(ph2) * harmEnv) * attack
+                    val rawSample = (tone + tapWeight * tapFiltered[i]) * masterAmp
+                    putShortLE(44 + i * 2, rawSample.toInt().coerceIn(-32767, 32767))
+                }
+            } else {
+                // 10 iPhone / Apple Keyboard Tock acoustic models
+                val mult = when {
+                    isDel -> 0.62
+                    isSpace -> 0.72
+                    isMod -> 0.78
+                    else -> 1.0
+                }
+                val envTau: Double
+                val fC: Double
+                val fM: Double
+                val fK: Double
+                val fA: Double
+                val wC: Double
+                val wM: Double
+                val wK: Double
+                val wA: Double
+                when (profile) {
+                    KeyboardSoundProfile.IPHONE_17_PRO -> {
+                        envTau = 0.0018; fC = 500.0; fM = 2220.0; fK = 3950.0; fA = 6900.0
+                        wC = 0.36; wM = 0.54; wK = 0.90; wA = 0.17
                     }
-                    val bChassis = runBiquad(
-                        if (isPro) (if (isDel) 360.0 else if (isMod) 400.0 else 480.0)
-                        else if (isClassic) (if (isDel) 280.0 else if (isMod) 310.0 else 360.0)
-                        else (if (isDel) 310.0 else if (isMod) 340.0 else 420.0),
-                        if (isPro) 1.8 else 1.6,
-                        exc
-                    )
-                    val bMid = runBiquad(
-                        if (isPro) (if (isDel) 1120.0 else if (isMod) 1420.0 else 2150.0)
-                        else if (isClassic) (if (isDel) 880.0 else if (isMod) 1080.0 else 1650.0)
-                        else (if (isDel) 920.0 else if (isMod) 1180.0 else 1850.0),
-                        2.4,
-                        exc
-                    )
-                    val bClick = runBiquad(
-                        if (isPro) (if (isDel) 1850.0 else if (isMod) 2550.0 else 3850.0)
-                        else if (isClassic) (if (isDel) 1850.0 else if (isMod) 2600.0 else 4100.0)
-                        else (if (isDel) 1580.0 else if (isMod) 2250.0 else 3300.0),
-                        if (isClassic) 2.4 else 2.1,
-                        exc
-                    )
-                    val bAir = runBiquad(
-                        if (isPro) (if (isDel) 4200.0 else if (isMod) 5400.0 else 6800.0)
-                        else if (isClassic) (if (isDel) 5200.0 else if (isMod) 6400.0 else 8200.0)
-                        else (if (isDel) 4600.0 else if (isMod) 5800.0 else 7200.0),
-                        1.4,
-                        exc
-                    )
-                    val wC = if (isPro) 0.34 else if (isClassic) 0.22 else 0.28
-                    val wM = if (isPro) 0.52 else if (isClassic) 0.44 else 0.48
-                    val wK = if (isPro) 0.88 else if (isClassic) 0.98 else 0.92
-                    val wA = if (isPro) 0.18 else if (isClassic) 0.26 else 0.22
-                    for (i in 0 until numSamples) {
-                        val mixed = (wC * bChassis[i] + wM * bMid[i] + wK * bClick[i] + wA * bAir[i]) * 26000.0
-                        putShortLE(44 + i * 2, mixed.toInt().coerceIn(-32767, 32767))
+                    KeyboardSoundProfile.IPHONE_16_PRO -> {
+                        envTau = 0.0019; fC = 480.0; fM = 2150.0; fK = 3850.0; fA = 6800.0
+                        wC = 0.34; wM = 0.52; wK = 0.88; wA = 0.18
+                    }
+                    KeyboardSoundProfile.IPHONE_15_PRO -> {
+                        envTau = 0.0022; fC = 440.0; fM = 1960.0; fK = 3500.0; fA = 6500.0
+                        wC = 0.31; wM = 0.50; wK = 0.90; wA = 0.20
+                    }
+                    KeyboardSoundProfile.IPHONE_14_PRO -> {
+                        envTau = 0.0025; fC = 420.0; fM = 1850.0; fK = 3300.0; fA = 7200.0
+                        wC = 0.28; wM = 0.48; wK = 0.92; wA = 0.22
+                    }
+                    KeyboardSoundProfile.IPHONE_13 -> {
+                        envTau = 0.0023; fC = 400.0; fM = 2050.0; fK = 3750.0; fA = 7600.0
+                        wC = 0.25; wM = 0.47; wK = 0.95; wA = 0.25
+                    }
+                    KeyboardSoundProfile.IPHONE_11 -> {
+                        envTau = 0.0028; fC = 375.0; fM = 1720.0; fK = 3050.0; fA = 6100.0
+                        wC = 0.35; wM = 0.55; wK = 0.84; wA = 0.16
+                    }
+                    KeyboardSoundProfile.IPHONE_X -> {
+                        envTau = 0.0024; fC = 390.0; fM = 1790.0; fK = 3650.0; fA = 7500.0
+                        wC = 0.26; wM = 0.46; wK = 0.94; wA = 0.23
+                    }
+                    KeyboardSoundProfile.IPHONE_8 -> {
+                        envTau = 0.0024; fC = 360.0; fM = 1650.0; fK = 4100.0; fA = 8200.0
+                        wC = 0.22; wM = 0.44; wK = 0.98; wA = 0.26
+                    }
+                    KeyboardSoundProfile.IPHONE_SOFT -> {
+                        envTau = 0.0022; fC = 340.0; fM = 1480.0; fK = 2650.0; fA = 4800.0
+                        wC = 0.36; wM = 0.52; wK = 0.68; wA = 0.10
+                    }
+                    else -> {
+                        // IPAD_PRO
+                        envTau = 0.0030; fC = 315.0; fM = 1560.0; fK = 2950.0; fA = 5900.0
+                        wC = 0.40; wM = 0.54; wK = 0.86; wA = 0.15
                     }
                 }
-                KeyboardSoundProfile.GBOARD_PIXEL,
-                KeyboardSoundProfile.GBOARD_MATERIAL,
-                KeyboardSoundProfile.GBOARD_AOSP -> {
-                    val isMaterial = profile == KeyboardSoundProfile.GBOARD_MATERIAL
-                    val isAosp = profile == KeyboardSoundProfile.GBOARD_AOSP
-                    val exc = DoubleArray(numSamples)
-                    var seed = if (isDel) 0x91827364L else if (isSpace) 0x456789ABL else 0x13572468L
-                    for (i in 0 until numSamples) {
-                        seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
-                        val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
-                        val env = exp((-i.toDouble() / numSamples.toDouble()) * (if (isMaterial) 4.0 else 4.6))
-                        exc[i] = noise * env
+                val exc = DoubleArray(numSamples)
+                var seed = if (isDel) 0x3579BDF1L else if (isMod) 0x19283745L else 0x2468ACE1L
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate.toDouble()
+                    seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                    val noise = ((seed ushr 16).toInt() / 32768.0) - 1.0
+                    val spike = when (i) {
+                        0 -> 1.0
+                        1 -> 0.62
+                        2 -> 0.25
+                        else -> 0.0
                     }
-                    val bpFc = when {
-                        isMaterial -> if (isSpace) 720.0 else if (isDel) 680.0 else if (isMod) 840.0 else 1150.0
-                        isAosp -> if (isSpace) 980.0 else if (isDel) 900.0 else if (isMod) 1220.0 else 1820.0
-                        else -> if (isSpace) 860.0 else if (isDel) 800.0 else if (isMod) 980.0 else 1460.0
-                    }
-                    val filteredNoise = runBiquad(bpFc, if (isAosp) 1.8 else if (isMaterial) 1.5 else 1.3, exc)
-                    val bodyStart = when {
-                        isMaterial -> if (isMod) 185.0 else 275.0
-                        isAosp -> if (isMod) 260.0 else 390.0
-                        else -> if (isMod) 210.0 else 310.0
-                    }
-                    val bodyEnd = if (isMaterial) 115.0 else if (isAosp) 140.0 else 105.0
-                    var phase = 0.0
-                    for (i in 0 until numSamples) {
-                        val t = i.toDouble() / sampleRate.toDouble()
-                        val freq = bodyEnd + (bodyStart - bodyEnd) * exp(-t * 420.0)
-                        phase += 2.0 * PI * freq / sampleRate.toDouble()
-                        val attack = 1.0 - exp(-t * 3800.0)
-                        val body = sin(phase) * attack * exp(-t * 380.0)
-                        val mix = (if (isAosp) 0.85 else 0.72) * filteredNoise[i] + (if (isMaterial) 0.55 else 0.42) * body
-                        putShortLE(44 + i * 2, (mix * 18500.0).toInt().coerceIn(-32767, 32767))
-                    }
+                    val env = exp(-t / envTau)
+                    val tr = exp(-t / 0.0011)
+                    exc[i] = (spike * 0.72 + noise * 0.65 * tr) * env
+                }
+                val bChassis = runBiquad(fC * (0.72 + 0.28 * mult), 1.8, exc)
+                val bMid = runBiquad(fM * (0.58 + 0.42 * mult), 2.4, exc)
+                val bClick = runBiquad(fK * (0.52 + 0.48 * mult), if (profile == KeyboardSoundProfile.IPHONE_8) 2.4 else 2.1, exc)
+                val bAir = runBiquad(fA * (0.64 + 0.36 * mult), 1.4, exc)
+                val masterScale = if (profile == KeyboardSoundProfile.IPHONE_SOFT) 21500.0 else 26000.0
+                for (i in 0 until numSamples) {
+                    val mixed = (wC * bChassis[i] + wM * bMid[i] + wK * bClick[i] + wA * bAir[i]) * masterScale
+                    putShortLE(44 + i * 2, mixed.toInt().coerceIn(-32767, 32767))
                 }
             }
             FileOutputStream(file).use { it.write(buf) }
@@ -1257,16 +1304,22 @@ class FlickKeyboardView @JvmOverloads constructor(
             try {
                 File(context.cacheDir, "samsung_key_$n.wav").delete()
                 File(context.cacheDir, "std_tap_v2_$n.wav").delete()
-                listOf("ios", "oneui7", "oneui8", "ios18", "gboard", "mechanical", "typewriter", "waterdrop", "system").forEach { oldId ->
+                listOf(
+                    "ios", "oneui7", "oneui8", "ios18", "gboard", "mechanical", "typewriter", "waterdrop", "system",
+                    "samsung_oneui6", "samsung_galaxy_s", "samsung_cushion", "iphone_tock", "iphone_pro", "iphone_classic",
+                    "gboard_pixel", "gboard_material", "gboard_aosp"
+                ).forEach { oldId ->
                     File(context.cacheDir, "kb_snd_v3_${oldId}_$n.wav").delete()
                     File(context.cacheDir, "kb_snd_v4_${oldId}_$n.wav").delete()
                     File(context.cacheDir, "kb_snd_v5_${oldId}_$n.wav").delete()
                     File(context.cacheDir, "kb_snd_v6_${oldId}_$n.wav").delete()
+                    File(context.cacheDir, "kb_snd_v7_${oldId}_$n.wav").delete()
                 }
                 KeyboardSoundProfile.entries.forEach { p ->
                     File(context.cacheDir, "kb_snd_v4_${p.id}_$n.wav").delete()
                     File(context.cacheDir, "kb_snd_v5_${p.id}_$n.wav").delete()
                     File(context.cacheDir, "kb_snd_v6_${p.id}_$n.wav").delete()
+                    File(context.cacheDir, "kb_snd_v7_${p.id}_$n.wav").delete()
                 }
             } catch (_: Throwable) {
             }
@@ -2226,6 +2279,18 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
                 val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
                 canvas.drawText(label, kr.rect.centerX(), y, topCharPaint)
+                if (kr.key.role == KeyRole.SPACE_RIGHT_PUNCT && !isEnglishEffective() && kr.key.top == "។") {
+                    val savedBotSize = bottomCharPaint.textSize
+                    val savedBotAlign = bottomCharPaint.textAlign
+                    val savedBotAlphaInner = bottomCharPaint.alpha
+                    bottomCharPaint.textSize = savedBotSize * 0.80f
+                    bottomCharPaint.textAlign = Paint.Align.RIGHT
+                    bottomCharPaint.alpha = (savedBotAlphaInner * 0.72f).toInt().coerceIn(0, 255)
+                    canvas.drawText("ៈ", kr.rect.right - 5.5f * density, kr.rect.top + 11.5f * density, bottomCharPaint)
+                    bottomCharPaint.textSize = savedBotSize
+                    bottomCharPaint.textAlign = savedBotAlign
+                    bottomCharPaint.alpha = savedBotAlphaInner
+                }
             }
 
             if (isAnimNumRowKey) {
@@ -2259,6 +2324,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         primaryPointerId = -1
         longPressTargetPointerId = -1
         spaceLongPressTargetId = -1
+        punctLongPressTargetId = -1
         spaceCursorMode = false
         spaceCursorPointerId = -1
         spaceCursorAccDx = 0f
@@ -2544,13 +2610,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         listener?.onCommitText(out)
                     }
                     else -> {
-                        val now = System.currentTimeMillis()
-                        val isDoubleTap = now - lastSpaceTapMs < 360L
-                        lastSpaceTapMs = now
                         listener?.onCommitText(" ")
-                        if (isDoubleTap) {
-                            listener?.onSaveLastWord()
-                        }
                     }
                 }
             }
@@ -2621,6 +2681,11 @@ class FlickKeyboardView @JvmOverloads constructor(
             longPressTargetPointerId = pid
             repeatHandler.removeCallbacks(longPressThemeRunnable)
             repeatHandler.postDelayed(longPressThemeRunnable, 420L)
+        } else if (hit.key.role == KeyRole.SPACE_RIGHT_PUNCT && !isEnglishEffective() && hit.key.top == "។") {
+            punctLongPressTargetId = pid
+            repeatHandler.removeCallbacks(longPressPunctRunnable)
+            repeatHandler.postDelayed(longPressPunctRunnable, 380L)
+            dismissPreview()
         } else if (hit.key.role == KeyRole.SPACE_CENTER) {
             spaceLongPressTargetId = pid
             repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
@@ -2974,6 +3039,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                                 repeatHandler.removeCallbacks(longPressThemeRunnable)
                                 repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
+                                repeatHandler.removeCallbacks(longPressPunctRunnable)
                                 clearAllPointers()
                                 forceDismissPreview()
                                 if (vibrationEnabled) {
@@ -3024,6 +3090,9 @@ class FlickKeyboardView @JvmOverloads constructor(
 
                     if (pid == longPressTargetPointerId && (abs(dx) > 18f * density || abs(dy) > 18f * density)) {
                         repeatHandler.removeCallbacks(longPressThemeRunnable)
+                    }
+                    if (pid == punctLongPressTargetId && (abs(dx) > 16f * density || abs(dy) > 16f * density)) {
+                        repeatHandler.removeCallbacks(longPressPunctRunnable)
                     }
                     if (pid == spaceLongPressTargetId && (abs(dx) > 14f * density || abs(dy) > 14f * density)) {
                         repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
@@ -3085,6 +3154,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                             repeatHandler.removeCallbacks(longPressThemeRunnable)
                             repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
+                            repeatHandler.removeCallbacks(longPressPunctRunnable)
                             clearAllPointers()
                             forceDismissPreview()
                             finishTwoFingerRowToggle()
@@ -3101,6 +3171,10 @@ class FlickKeyboardView @JvmOverloads constructor(
                 if (pid == longPressTargetPointerId) {
                     repeatHandler.removeCallbacks(longPressThemeRunnable)
                     longPressTargetPointerId = -1
+                }
+                if (pid == punctLongPressTargetId) {
+                    repeatHandler.removeCallbacks(longPressPunctRunnable)
+                    punctLongPressTargetId = -1
                 }
                 if (pid == spaceLongPressTargetId) {
                     repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
@@ -3145,8 +3219,10 @@ class FlickKeyboardView @JvmOverloads constructor(
                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                 repeatHandler.removeCallbacks(longPressThemeRunnable)
                 repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
+                repeatHandler.removeCallbacks(longPressPunctRunnable)
                 longPressTargetPointerId = -1
                 spaceLongPressTargetId = -1
+                punctLongPressTargetId = -1
 
                 val idx = event.actionIndex
                 val pid = event.getPointerId(idx)
@@ -3175,6 +3251,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 repeatHandler.removeCallbacks(repeatBackspaceRunnable)
                 repeatHandler.removeCallbacks(longPressThemeRunnable)
                 repeatHandler.removeCallbacks(longPressSpaceCursorRunnable)
+                repeatHandler.removeCallbacks(longPressPunctRunnable)
                 forceDismissPreview()
                 pointerStates.values.firstOrNull()?.let { startReleaseAnim(it.keyRect) }
                 clearAllPointers()
@@ -4056,6 +4133,51 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
                 "saved" -> {
                     val saved = listener?.getSavedWords().orEmpty()
+                    val curWord = listener?.getCurrentWordBeforeCursor()?.takeIf { cand ->
+                        KhmerFlickLayout.isValidLearnableWord(cand) &&
+                            saved.none { it.equals(cand, ignoreCase = true) }
+                    }
+                    if (curWord != null) {
+                        val quickCard = LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = (7 * density).toInt() }
+                            setPadding((9 * density).toInt(), (7 * density).toInt(), (9 * density).toInt(), (7 * density).toInt())
+                            background = GradientDrawable().apply {
+                                setColor(cardFill)
+                                cornerRadius = 11f * density
+                            }
+                        }
+                        quickCard.addView(TextView(context).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            text = curWord
+                            textSize = 13.5f
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            setTextColor(textMain)
+                        })
+                        quickCard.addView(TextView(context).apply {
+                            text = if (isEn) "+ Save" else "+ រក្សាទុក"
+                            textSize = 11.5f
+                            setTextColor(Color.WHITE)
+                            setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
+                            background = GradientDrawable().apply {
+                                setColor(Color.parseColor(accentHex))
+                                cornerRadius = 8f * density
+                            }
+                            setOnClickListener {
+                                if (listener?.onSaveWord(curWord) == true) {
+                                    triggerKeyFeedback(KeyRole.CHARACTER)
+                                    renderAll()
+                                }
+                            }
+                        })
+                        bodyList.addView(quickCard)
+                    }
+
                     val savedHead = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -4084,12 +4206,12 @@ class FlickKeyboardView @JvmOverloads constructor(
                     if (saved.isEmpty()) {
                         bodyList.addView(TextView(context).apply {
                             text = if (isEn) {
-                                "No saved words yet (Double-tap Space to save)"
+                                "No saved words yet. Type a word and tap '+ Save' here to keep it."
                             } else {
-                                "មិនទាន់មានពាក្យរក្សាទុកទេ (ចុចដកឃ្លា ២ដងដើម្បីរក្សាទុក)"
+                                "មិនទាន់មានពាក្យរក្សាទុកទេ។ វាយពាក្យ រួចចុច '+ រក្សាទុក' នៅទីនេះដើម្បីរក្សាទុក។"
                             }
-                            textSize = 12.5f
-                            setPadding((8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            textSize = 12f
+                            setPadding((8 * density).toInt(), (12 * density), (8 * density).toInt(), (8 * density).toInt())
                             setTextColor(subText)
                         })
                     } else {
@@ -4153,80 +4275,98 @@ class FlickKeyboardView @JvmOverloads constructor(
                     )
                     bodyList.addView(switchRow)
 
-                    val profiles = KeyboardSoundProfile.entries
-                    var idx = 0
-                    while (idx < profiles.size) {
-                        val row = LinearLayout(context).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            layoutParams = LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.MATCH_PARENT,
-                                LinearLayout.LayoutParams.WRAP_CONTENT
-                            ).apply {
-                                if (idx > 0) topMargin = (5 * density).toInt()
+                    fun renderSoundGroup(groupTitle: String, profiles: List<KeyboardSoundProfile>, topGapDp: Int) {
+                        bodyList.addView(TextView(context).apply {
+                            text = groupTitle
+                            textSize = 11f
+                            setTextColor(subText)
+                            setPadding((2 * density).toInt(), (topGapDp * density).toInt(), (2 * density).toInt(), (4 * density).toInt())
+                        })
+                        var idx = 0
+                        while (idx < profiles.size) {
+                            val row = LinearLayout(context).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.MATCH_PARENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT
+                                ).apply {
+                                    if (idx > 0) topMargin = (5 * density).toInt()
+                                }
                             }
-                        }
-                        for (col in 0..1) {
-                            val prof = profiles.getOrNull(idx + col)
-                            if (prof == null) {
-                                row.addView(View(context).apply {
-                                    layoutParams = LinearLayout.LayoutParams(0, (48 * density).toInt(), 1f)
-                                })
-                            } else {
-                                val selected = soundProfile == prof
-                                val card = LinearLayout(context).apply {
-                                    orientation = LinearLayout.VERTICAL
-                                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                        if (col == 0) marginEnd = (5 * density).toInt()
-                                    }
-                                    setPadding((9 * density).toInt(), (7 * density).toInt(), (9 * density).toInt(), (7 * density).toInt())
-                                    background = GradientDrawable().apply {
-                                        setColor(if (selected) Color.parseColor(accentHex) else cardFill)
-                                        cornerRadius = 10f * density
-                                    }
-                                    setOnClickListener {
-                                        setSoundProfile(prof)
-                                        listener?.onSoundProfileChanged(prof)
-                                        if (!soundEnabled) {
-                                            setSoundEnabled(true)
-                                            listener?.onSoundEnabledChanged(true)
-                                        }
-                                        triggerKeyFeedback(KeyRole.CHARACTER, forcePreview = true)
-                                        renderAll()
-                                    }
-                                }
-                                val titleRow = LinearLayout(context).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    gravity = Gravity.CENTER_VERTICAL
-                                }
-                                titleRow.addView(TextView(context).apply {
-                                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                                    text = prof.label(isEn)
-                                    textSize = 11.5f
-                                    maxLines = 1
-                                    ellipsize = TextUtils.TruncateAt.END
-                                    setTextColor(if (selected) Color.WHITE else textMain)
-                                })
-                                if (selected) {
-                                    titleRow.addView(TextView(context).apply {
-                                        text = "✓"
-                                        textSize = 11.5f
-                                        setTextColor(Color.WHITE)
+                            for (col in 0..1) {
+                                val prof = profiles.getOrNull(idx + col)
+                                if (prof == null) {
+                                    row.addView(View(context).apply {
+                                        layoutParams = LinearLayout.LayoutParams(0, (48 * density).toInt(), 1f)
                                     })
+                                } else {
+                                    val selected = soundProfile == prof
+                                    val card = LinearLayout(context).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                            if (col == 0) marginEnd = (5 * density).toInt()
+                                        }
+                                        setPadding((9 * density).toInt(), (7 * density).toInt(), (9 * density).toInt(), (7 * density).toInt())
+                                        background = GradientDrawable().apply {
+                                            setColor(if (selected) Color.parseColor(accentHex) else cardFill)
+                                            cornerRadius = 10f * density
+                                        }
+                                        setOnClickListener {
+                                            setSoundProfile(prof)
+                                            listener?.onSoundProfileChanged(prof)
+                                            if (!soundEnabled) {
+                                                setSoundEnabled(true)
+                                                listener?.onSoundEnabledChanged(true)
+                                            }
+                                            triggerKeyFeedback(KeyRole.CHARACTER, forcePreview = true)
+                                            renderAll()
+                                        }
+                                    }
+                                    val titleRow = LinearLayout(context).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                    }
+                                    titleRow.addView(TextView(context).apply {
+                                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                        text = prof.label(isEn)
+                                        textSize = 11.5f
+                                        maxLines = 1
+                                        ellipsize = TextUtils.TruncateAt.END
+                                        setTextColor(if (selected) Color.WHITE else textMain)
+                                    })
+                                    if (selected) {
+                                        titleRow.addView(TextView(context).apply {
+                                            text = "✓"
+                                            textSize = 11.5f
+                                            setTextColor(Color.WHITE)
+                                        })
+                                    }
+                                    card.addView(titleRow)
+                                    card.addView(TextView(context).apply {
+                                        text = prof.desc(isEn)
+                                        textSize = 9.5f
+                                        maxLines = 1
+                                        ellipsize = TextUtils.TruncateAt.END
+                                        setTextColor(if (selected) Color.parseColor("#DBEAFE") else subText)
+                                    })
+                                    row.addView(card)
                                 }
-                                card.addView(titleRow)
-                                card.addView(TextView(context).apply {
-                                    text = prof.desc(isEn)
-                                    textSize = 9.5f
-                                    maxLines = 1
-                                    ellipsize = TextUtils.TruncateAt.END
-                                    setTextColor(if (selected) Color.parseColor("#DBEAFE") else subText)
-                                })
-                                row.addView(card)
                             }
+                            bodyList.addView(row)
+                            idx += 2
                         }
-                        bodyList.addView(row)
-                        idx += 2
                     }
+
+                    renderSoundGroup(
+                        if (isEn) "Samsung Galaxy Keyboard (10)" else "Samsung Galaxy Keyboard (១០)",
+                        KeyboardSoundProfile.entries.filter { !it.isIphone },
+                        topGapDp = 2
+                    )
+                    renderSoundGroup(
+                        if (isEn) "iPhone Keyboard (10)" else "iPhone Keyboard (១០)",
+                        KeyboardSoundProfile.entries.filter { it.isIphone },
+                        topGapDp = 8
+                    )
 
                     addSliderControl(
                         if (isEn) "Key Volume" else "កម្រិតសំឡេង",

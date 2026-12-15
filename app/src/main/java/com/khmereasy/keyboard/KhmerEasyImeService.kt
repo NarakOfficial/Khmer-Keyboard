@@ -62,6 +62,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     private val customWords = linkedSetOf<String>()
     private val wordFreq = mutableMapOf<String, Int>()
+    private val bigramFreq = mutableMapOf<String, Int>()
     private var clipboardManager: ClipboardManager? = null
     private var clipListenerRegistered = false
     private var lastLeftInset = 0
@@ -72,23 +73,17 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     private val lightSleepRunnable = Runnable {
         keyboardView?.enterIdleSleep()
     }
-    private val deepSleepRunnable = Runnable {
-        KhmerFlickLayout.releaseFullEnglishDictionary()
-    }
     private val clipChangedListener = ClipboardManager.OnPrimaryClipChangedListener {
         syncSystemClipboard()
     }
 
     private fun cancelIdleSleep() {
         idleHandler.removeCallbacks(lightSleepRunnable)
-        idleHandler.removeCallbacks(deepSleepRunnable)
     }
 
     private fun scheduleIdleSleep() {
         idleHandler.removeCallbacks(lightSleepRunnable)
-        idleHandler.removeCallbacks(deepSleepRunnable)
         idleHandler.postDelayed(lightSleepRunnable, 8_000L)
-        idleHandler.postDelayed(deepSleepRunnable, 45_000L)
     }
 
     private fun setClipboardListening(active: Boolean) {
@@ -109,17 +104,70 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }
     }
 
+    private fun persistCustomWords(prefs: SharedPreferences) {
+        val arr = JSONArray()
+        customWords.forEach { arr.put(it) }
+        prefs.edit()
+            .putString("custom_words_v2", arr.toString())
+            .putStringSet("custom_words", customWords.toSet())
+            .apply()
+    }
+
     override fun onCreate() {
         super.onCreate()
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        customWords.addAll(prefs.getStringSet("custom_words", emptySet()).orEmpty())
+        KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
+
+        var migratedLegacy = false
+        val rawCustomJson = prefs.getString("custom_words_v2", null)
+        if (rawCustomJson != null) {
+            try {
+                val arr = JSONArray(rawCustomJson)
+                for (i in 0 until arr.length()) {
+                    val clean = KhmerFlickLayout.cleanWordToken(arr.optString(i, ""))
+                    if (KhmerFlickLayout.isValidLearnableWord(clean)) {
+                        customWords.add(clean)
+                    } else {
+                        migratedLegacy = true
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        } else {
+            prefs.getStringSet("custom_words", emptySet()).orEmpty().forEach { w ->
+                val clean = KhmerFlickLayout.cleanWordToken(w)
+                if (KhmerFlickLayout.isValidLearnableWord(clean)) {
+                    customWords.add(clean)
+                }
+            }
+            migratedLegacy = true
+        }
+        if (migratedLegacy) {
+            persistCustomWords(prefs)
+        }
+
         prefs.getStringSet("word_freq_v1", emptySet()).orEmpty().forEach { entry ->
             val idx = entry.lastIndexOf('\t')
             if (idx > 0) {
                 val word = entry.substring(0, idx)
                 val count = entry.substring(idx + 1).toIntOrNull()
-                if (word.isNotEmpty() && count != null && count > 0) {
+                if (KhmerFlickLayout.isValidLearnableWord(word) && count != null && count > 0) {
                     wordFreq[word] = count
+                }
+            }
+        }
+        prefs.getStringSet("word_bigrams_v1", emptySet()).orEmpty().forEach { entry ->
+            val lastTab = entry.lastIndexOf('\t')
+            if (lastTab > 0) {
+                val keyPart = entry.substring(0, lastTab)
+                val count = entry.substring(lastTab + 1).toIntOrNull()
+                val firstTab = keyPart.indexOf('\t')
+                if (firstTab > 0 && count != null && count > 0) {
+                    val prevTok = keyPart.substring(0, firstTab)
+                    val nextTok = keyPart.substring(firstTab + 1)
+                    if (KhmerFlickLayout.isValidLearnableWord(prevTok) && KhmerFlickLayout.isValidLearnableWord(nextTok)) {
+                        bigramFreq[keyPart] = count
+                    }
                 }
             }
         }
@@ -147,7 +195,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             keyboardView?.enterIdleSleep()
         }
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
             KhmerFlickLayout.releaseFullEnglishDictionary()
         }
     }
@@ -217,7 +265,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
             setSoundVolume(soundVolume)
             setVibrationEnabled(vibrationOn)
             setVibrationStrength(vibrationStrength)
-            setEnglishAutoSpellEnabled(false)
+            setEnglishAutoSpellEnabled(true)
             setNumberRowVisible(showNumbers)
             setKeyboardStyleMode(keyboardStyleMode)
             listener = this@KhmerEasyImeService
@@ -1135,17 +1183,38 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     override fun getSavedWords(): List<String> = customWords.toList()
 
+    override fun getCurrentWordBeforeCursor(): String? {
+        val ic = currentInputConnection ?: return null
+        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        val trimmed = before.trimEnd { it.isWhitespace() || it == '\u200B' }
+        val lastToken = trimmed.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
+        val clean = KhmerFlickLayout.cleanWordToken(lastToken)
+        return if (KhmerFlickLayout.isValidLearnableWord(clean)) clean else null
+    }
+
+    override fun onSaveWord(word: String): Boolean {
+        val clean = KhmerFlickLayout.cleanWordToken(word)
+        if (!KhmerFlickLayout.isValidLearnableWord(clean)) return false
+        if (customWords.any { it.equals(clean, ignoreCase = true) }) return false
+        customWords.add(clean)
+        recordWordUsage(clean, 2)
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        persistCustomWords(prefs)
+        refreshSuggestions()
+        return true
+    }
+
     override fun onDeleteSavedWord(word: String) {
         customWords.remove(word)
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putStringSet("custom_words", customWords.toSet()).apply()
+        persistCustomWords(prefs)
         refreshSuggestions()
     }
 
     override fun onClearSavedWords() {
         customWords.clear()
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putStringSet("custom_words", emptySet()).apply()
+        persistCustomWords(prefs)
         refreshSuggestions()
     }
 
@@ -1229,15 +1298,13 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }
         keyboardView?.setVibrationEnabled(prefs.getBoolean("enable_vibration", true))
         keyboardView?.setVibrationStrength(prefs.getFloat("vibration_strength", 0.55f))
-        keyboardView?.setEnglishAutoSpellEnabled(false)
+        keyboardView?.setEnglishAutoSpellEnabled(true)
         keyboardView?.setNumberRowVisible(prefs.getBoolean("show_number_row", true))
         keyboardView?.setKeyboardStyleMode(keyboardStyleMode)
         if (!restarting) {
             keyboardView?.resetToMainLayer()
         }
-        if (keyboardView?.isEnglishActive() == true) {
-            KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
-        }
+        KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
         if (floatingChanged) {
             updateFullscreenMode()
             applyModeLayoutAndWindow(animateOneUi = false, themeOverride = savedTheme)
@@ -1250,7 +1317,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }
         setClipboardListening(true)
         syncSystemClipboard()
-        keyboardView?.updateSuggestions(emptyList())
+        refreshSuggestions()
     }
 
     override fun onWindowShown() {
@@ -1300,36 +1367,72 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         scheduleIdleSleep()
     }
 
-    private fun recordWordUsage(rawWord: String, weight: Int = 1) {
-        val clean = rawWord.trim { it.isWhitespace() || it == '\u200B' || it in setOf('?', '!', '.', ',', '។', '៖') }
-        if (clean.isEmpty() || clean.length > 22) return
+    private fun recordWordUsage(rawWord: String, weight: Int = 1, prevWord: String = "") {
+        val clean = KhmerFlickLayout.cleanWordToken(rawWord)
+        if (!KhmerFlickLayout.isValidLearnableWord(clean)) return
         wordFreq[clean] = (wordFreq[clean] ?: 0) + weight
-        val encoded = wordFreq.entries
+        val encodedFreq = wordFreq.entries
             .sortedByDescending { it.value }
-            .take(300)
+            .take(350)
             .map { "${it.key}\t${it.value}" }
             .toSet()
+
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putStringSet("word_freq_v1", encoded).apply()
+        val editor = prefs.edit().putStringSet("word_freq_v1", encodedFreq)
+
+        val cleanPrev = KhmerFlickLayout.cleanWordToken(prevWord)
+        if (KhmerFlickLayout.isValidLearnableWord(cleanPrev) && !cleanPrev.equals(clean, ignoreCase = true)) {
+            val bKey = "${cleanPrev.lowercase()}\t$clean"
+            bigramFreq[bKey] = (bigramFreq[bKey] ?: 0) + weight
+            val encodedBigrams = bigramFreq.entries
+                .sortedByDescending { it.value }
+                .take(400)
+                .map { "${it.key}\t${it.value}" }
+                .toSet()
+            editor.putStringSet("word_bigrams_v1", encodedBigrams)
+        }
+        editor.apply()
     }
 
     private fun tryAutoSpellEnglishBeforeCursor() {
-        return
+        if (keyboardView?.isEnglishActive() != true) return
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return
+        val m = Regex("([A-Za-z']+)$").find(before) ?: return
+        val typed = m.groupValues[1]
+        val prefixBefore = before.substring(0, m.range.first)
+        val prevCleaned = prefixBefore.trimEnd { it.isWhitespace() || it == '\u200B' }
+        val prevToken = prevCleaned.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
+        val fixed = KhmerFlickLayout.autoCorrectEnglishWord(typed, customWords, wordFreq)
+        if (fixed != null && fixed != typed) {
+            ic.beginBatchEdit()
+            try {
+                ic.deleteSurroundingText(typed.length, 0)
+                ic.commitText(fixed, 1)
+            } finally {
+                ic.endBatchEdit()
+            }
+            recordWordUsage(fixed, 1, prevToken)
+        }
     }
 
     private fun recordCurrentWordBeforeCursor() {
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        val before = ic.getTextBeforeCursor(56, 0)?.toString().orEmpty()
         val cleaned = before.trimEnd { it.isWhitespace() || it == '\u200B' }
-        val lastWord = cleaned.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
+        val tokens = cleaned.split(Regex("[\\s\\u200B]+")).filter { it.isNotEmpty() }
+        val lastWord = tokens.lastOrNull().orEmpty()
+        val prevWord = if (tokens.size >= 2) tokens[tokens.size - 2] else ""
         if (lastWord.isNotEmpty()) {
-            recordWordUsage(lastWord, 1)
+            recordWordUsage(lastWord, 1, prevWord)
         }
     }
 
     override fun onCommitText(text: String) {
         val ic = currentInputConnection ?: return
-        if (text == " " || text == "\u200B" || text == "\n" || text in setOf("។", ".", ",", "?", "!")) {
+        if (text == " " || text == "\u200B" || text == "\n" || text in setOf("។", "៖", ".", ",", "?", "!", ":")) {
+            tryAutoSpellEnglishBeforeCursor()
             recordCurrentWordBeforeCursor()
         }
         ic.commitText(text, 1)
@@ -1348,18 +1451,20 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
     }
 
     override fun onEnter() {
+        tryAutoSpellEnglishBeforeCursor()
         recordCurrentWordBeforeCursor()
-        keyboardView?.updateSuggestions(emptyList())
         val ic = currentInputConnection ?: return
         val info = currentInputEditorInfo
         if (info != null && (info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0) {
             val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
             if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
                 ic.performEditorAction(action)
+                keyboardView?.updateSuggestions(emptyList())
                 return
             }
         }
         sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
+        refreshSuggestions()
     }
 
     override fun onMoveCursor(delta: Int) {
@@ -1379,9 +1484,17 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     override fun onApplySuggestion(word: String) {
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
-        val fragment = before.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
-        recordWordUsage(word, 2)
+        val before = ic.getTextBeforeCursor(56, 0)?.toString().orEmpty()
+        val parts = before.split(Regex("[\\s\\u200B]+"))
+        val fragment = parts.lastOrNull().orEmpty()
+        val prevWord = if (fragment.isEmpty()) {
+            parts.dropLast(1).lastOrNull().orEmpty()
+        } else if (parts.size >= 2) {
+            parts[parts.size - 2]
+        } else {
+            ""
+        }
+        recordWordUsage(word, 2, prevWord)
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         val zeroSpace = prefs.getBoolean("enable_zero_space", false)
         val isLatin = word.any { it in 'a'..'z' || it in 'A'..'Z' }
@@ -1403,33 +1516,28 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         refreshSuggestions()
     }
 
-    override fun onSaveLastWord() {
-        val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
-        val cleaned = before.trimEnd { it.isWhitespace() || it == '\u200B' }
-        val lastWord = cleaned.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
-        if (lastWord.isNotEmpty() && customWords.add(lastWord)) {
-            recordWordUsage(lastWord, 2)
-            val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-            prefs.edit().putStringSet("custom_words", customWords.toSet()).apply()
-            refreshSuggestions()
-        }
-    }
-
     private fun refreshSuggestions() {
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
+        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
         val fragment = before.split(Regex("[\\s\\u200B]+")).lastOrNull().orEmpty()
+        val activeMode = if (keyboardView?.isEnglishActive() == true) KeyboardMode.ENGLISH else KeyboardMode.KHMER
         if (fragment.isEmpty()) {
-            keyboardView?.updateSuggestions(emptyList())
+            if (activeMode == KeyboardMode.ENGLISH) {
+                KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
+            }
+            keyboardView?.updateSuggestions(
+                KhmerFlickLayout.predictNextWords(before, activeMode, customWords, wordFreq, bigramFreq)
+            )
             return
         }
         val isLatin = fragment.any { it in 'a'..'z' || it in 'A'..'Z' }
-        if (isLatin) {
+        if (isLatin || activeMode == KeyboardMode.ENGLISH) {
             KhmerFlickLayout.ensureFullEnglishDictionaryLoaded(applicationContext)
         }
-        val mode = if (isLatin) KeyboardMode.ENGLISH else KeyboardMode.KHMER
-        keyboardView?.updateSuggestions(KhmerFlickLayout.suggestWords(fragment, mode, customWords, wordFreq))
+        val mode = if (isLatin) KeyboardMode.ENGLISH else activeMode
+        keyboardView?.updateSuggestions(
+            KhmerFlickLayout.suggestWords(fragment, mode, customWords, wordFreq, bigramFreq, before)
+        )
     }
 
     private class FloatingCornerHandleView(
