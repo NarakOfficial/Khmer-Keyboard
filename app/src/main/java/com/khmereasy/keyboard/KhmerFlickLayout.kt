@@ -1160,7 +1160,8 @@ object KhmerFlickLayout {
                             while (line != null) {
                                 val w = line.trim()
                                 if (w.isNotEmpty()) {
-                                    if (alreadySorted && prev != null && compareIgnoreCase(prev, w) > 0) {
+                                    val prevWord = prev
+                                    if (alreadySorted && prevWord != null && compareIgnoreCase(prevWord, w) > 0) {
                                         alreadySorted = false
                                     }
                                     prev = w

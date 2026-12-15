@@ -4211,7 +4211,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 "មិនទាន់មានពាក្យរក្សាទុកទេ។ វាយពាក្យ រួចចុច '+ រក្សាទុក' នៅទីនេះដើម្បីរក្សាទុក។"
                             }
                             textSize = 12f
-                            setPadding((8 * density).toInt(), (12 * density), (8 * density).toInt(), (8 * density).toInt())
+                            setPadding((8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
                             setTextColor(subText)
                         })
                     } else {
