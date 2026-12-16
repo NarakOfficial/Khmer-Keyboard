@@ -61,6 +61,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     private val oneUiInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
 
+    private var hasPrunedInitialFreq = false
     private val customWords = linkedSetOf<String>()
     private val wordFreq = mutableMapOf<String, Int>()
     private val bigramFreq = mutableMapOf<String, Int>()
@@ -1204,17 +1205,103 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         return clean
     }
 
+    private fun isWordAllowedToLearn(cleanWord: String): Boolean {
+        if (!KhmerFlickLayout.isValidLearnableWord(cleanWord)) return false
+        return customWords.any { it.equals(cleanWord, ignoreCase = true) } ||
+            KhmerFlickLayout.isKnownDictionaryWord(cleanWord)
+    }
+
+    private fun persistFreqAndBigrams(prefs: SharedPreferences) {
+        val encodedFreq = wordFreq.entries
+            .sortedByDescending { it.value }
+            .take(350)
+            .map { "${it.key}\t${it.value}" }
+            .toSet()
+        val encodedBigrams = bigramFreq.entries
+            .sortedByDescending { it.value }
+            .take(400)
+            .map { "${it.key}\t${it.value}" }
+            .toSet()
+        prefs.edit()
+            .putStringSet("word_freq_v1", encodedFreq)
+            .putStringSet("word_bigrams_v1", encodedBigrams)
+            .apply()
+    }
+
+    private fun pruneUnknownFreqEntriesIfReady(prefs: SharedPreferences, force: Boolean = false) {
+        if (!force && !KhmerFlickLayout.isFullEnglishDictionaryReady()) return
+        val customLower = customWords.map { it.lowercase() }.toHashSet()
+        fun allowed(w: String): Boolean {
+            if (!KhmerFlickLayout.isValidLearnableWord(w)) return false
+            if (customLower.contains(w.lowercase())) return true
+            return KhmerFlickLayout.isKnownDictionaryWord(w)
+        }
+        var changed = false
+        val wordIter = wordFreq.keys.iterator()
+        while (wordIter.hasNext()) {
+            val w = wordIter.next()
+            if (!allowed(w)) {
+                wordIter.remove()
+                changed = true
+            }
+        }
+        val bgIter = bigramFreq.keys.iterator()
+        while (bgIter.hasNext()) {
+            val k = bgIter.next()
+            val tabIdx = k.indexOf('\t')
+            if (tabIdx <= 0) {
+                bgIter.remove()
+                changed = true
+                continue
+            }
+            val p = k.substring(0, tabIdx)
+            val n = k.substring(tabIdx + 1)
+            if (!allowed(p) || !allowed(n)) {
+                bgIter.remove()
+                changed = true
+            }
+        }
+        if (changed) {
+            persistFreqAndBigrams(prefs)
+        }
+    }
+
     override fun onDeleteSavedWord(word: String) {
         customWords.remove(word)
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         persistCustomWords(prefs)
+        if (!KhmerFlickLayout.isKnownDictionaryWord(word)) {
+            wordFreq.keys.removeAll { it.equals(word, ignoreCase = true) }
+            val lower = word.lowercase()
+            bigramFreq.keys.removeAll { key ->
+                val idx = key.indexOf('\t')
+                if (idx <= 0) true else key.substring(0, idx) == lower || key.substring(idx + 1).equals(word, ignoreCase = true)
+            }
+            persistFreqAndBigrams(prefs)
+        }
         refreshSuggestions()
     }
 
     override fun onClearSavedWords() {
+        val cleared = customWords.toList()
         customWords.clear()
         val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
         persistCustomWords(prefs)
+        var changed = false
+        for (word in cleared) {
+            if (!KhmerFlickLayout.isKnownDictionaryWord(word)) {
+                if (wordFreq.keys.removeAll { it.equals(word, ignoreCase = true) }) changed = true
+                val lower = word.lowercase()
+                if (bigramFreq.keys.removeAll { key ->
+                    val idx = key.indexOf('\t')
+                    if (idx <= 0) true else key.substring(0, idx) == lower || key.substring(idx + 1).equals(word, ignoreCase = true)
+                }) changed = true
+            }
+        }
+        if (changed) {
+            persistFreqAndBigrams(prefs)
+        }
+        pruneUnknownFreqEntriesIfReady(prefs)
         refreshSuggestions()
     }
 
@@ -1317,6 +1404,10 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         }
         setClipboardListening(true)
         syncSystemClipboard()
+        if (!hasPrunedInitialFreq && KhmerFlickLayout.isFullEnglishDictionaryReady()) {
+            hasPrunedInitialFreq = true
+            pruneUnknownFreqEntriesIfReady(prefs)
+        }
         refreshSuggestions()
     }
 
@@ -1369,29 +1460,17 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
 
     private fun recordWordUsage(rawWord: String, weight: Int = 1, prevWord: String = "") {
         val clean = KhmerFlickLayout.cleanWordToken(rawWord)
-        if (!KhmerFlickLayout.isValidLearnableWord(clean)) return
+        if (!isWordAllowedToLearn(clean)) return
         wordFreq[clean] = (wordFreq[clean] ?: 0) + weight
-        val encodedFreq = wordFreq.entries
-            .sortedByDescending { it.value }
-            .take(350)
-            .map { "${it.key}\t${it.value}" }
-            .toSet()
-
-        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
-        val editor = prefs.edit().putStringSet("word_freq_v1", encodedFreq)
 
         val cleanPrev = KhmerFlickLayout.cleanWordToken(prevWord)
-        if (KhmerFlickLayout.isValidLearnableWord(cleanPrev) && !cleanPrev.equals(clean, ignoreCase = true)) {
+        if (isWordAllowedToLearn(cleanPrev) && !cleanPrev.equals(clean, ignoreCase = true)) {
             val bKey = "${cleanPrev.lowercase()}\t$clean"
             bigramFreq[bKey] = (bigramFreq[bKey] ?: 0) + weight
-            val encodedBigrams = bigramFreq.entries
-                .sortedByDescending { it.value }
-                .take(400)
-                .map { "${it.key}\t${it.value}" }
-                .toSet()
-            editor.putStringSet("word_bigrams_v1", encodedBigrams)
         }
-        editor.apply()
+
+        val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        persistFreqAndBigrams(prefs)
     }
 
     private fun recordCurrentWordBeforeCursor() {

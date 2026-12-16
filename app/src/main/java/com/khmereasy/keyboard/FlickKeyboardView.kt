@@ -3802,17 +3802,242 @@ class FlickKeyboardView @JvmOverloads constructor(
             KeyboardTheme.ONEUI_DARK -> "#334155"
             else -> "#CBD5E1"
         }
-        val accentHex = when (currentTheme) {
-            KeyboardTheme.CUSTOM -> "#6366F1"
-            KeyboardTheme.DEEP_DARK -> "#2563EB"
-            KeyboardTheme.ONEUI_DARK -> "#2563EB"
-            else -> "#1A73E8"
-        }
+        val oneUiBlue = "#387AFF"
+        val accentHex = oneUiBlue
         val reorderBgHex = when (currentTheme) {
             KeyboardTheme.CUSTOM -> "#334155"
             KeyboardTheme.DEEP_DARK -> "#2D323E"
             KeyboardTheme.ONEUI_DARK -> "#3B4252"
             else -> "#E2E8F0"
+        }
+
+        class OneUiVectorIconView(
+            ctx: Context,
+            private val iconType: String,
+            initialTint: Int
+        ) : View(ctx) {
+            private var tint: Int = initialTint
+            private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = initialTint
+            }
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = initialTint
+            }
+            private val iconPath = Path()
+            private val iconRect = RectF()
+
+            fun setTintColor(color: Int) {
+                if (tint == color) return
+                tint = color
+                strokePaint.color = color
+                fillPaint.color = color
+                invalidate()
+            }
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val size = minOf(width, height).toFloat()
+                if (size <= 1f) return
+                val left = (width - size) * 0.5f
+                val top = (height - size) * 0.5f
+                val s = size / 24f
+                strokePaint.strokeWidth = (1.85f * s).coerceAtLeast(1.3f * density)
+
+                fun px(x: Float) = left + x * s
+                fun py(y: Float) = top + y * s
+
+                when (iconType) {
+                    "clipboard" -> {
+                        iconRect.set(px(5f), py(5.5f), px(19f), py(20.5f))
+                        canvas.drawRoundRect(iconRect, 2.5f * s, 2.5f * s, strokePaint)
+                        iconRect.set(px(8.5f), py(3.2f), px(15.5f), py(6.8f))
+                        canvas.drawRoundRect(iconRect, 1.5f * s, 1.5f * s, strokePaint)
+                        canvas.drawLine(px(8.5f), py(11f), px(15.5f), py(11f), strokePaint)
+                        canvas.drawLine(px(8.5f), py(15f), px(13.5f), py(15f), strokePaint)
+                    }
+                    "saved" -> {
+                        iconPath.reset()
+                        iconPath.moveTo(px(6f), py(5.5f))
+                        iconPath.quadTo(px(6f), py(3.8f), px(7.8f), py(3.8f))
+                        iconPath.lineTo(px(16.2f), py(3.8f))
+                        iconPath.quadTo(px(18f), py(3.8f), px(18f), py(5.5f))
+                        iconPath.lineTo(px(18f), py(20f))
+                        iconPath.lineTo(px(12f), py(15.8f))
+                        iconPath.lineTo(px(6f), py(20f))
+                        iconPath.close()
+                        canvas.drawPath(iconPath, strokePaint)
+                    }
+                    "sound" -> {
+                        iconPath.reset()
+                        iconPath.moveTo(px(4.5f), py(9.5f))
+                        iconPath.lineTo(px(8.2f), py(9.5f))
+                        iconPath.lineTo(px(12.8f), py(5.5f))
+                        iconPath.lineTo(px(12.8f), py(18.5f))
+                        iconPath.lineTo(px(8.2f), py(14.5f))
+                        iconPath.lineTo(px(4.5f), py(14.5f))
+                        iconPath.close()
+                        canvas.drawPath(iconPath, strokePaint)
+                        iconRect.set(px(13.2f), py(8.5f), px(17.4f), py(15.5f))
+                        canvas.drawArc(iconRect, -48f, 96f, false, strokePaint)
+                        iconRect.set(px(14.2f), py(5.8f), px(20.6f), py(18.2f))
+                        canvas.drawArc(iconRect, -52f, 104f, false, strokePaint)
+                    }
+                    "size" -> {
+                        iconRect.set(px(3.5f), py(4.5f), px(20.5f), py(19.5f))
+                        canvas.drawRoundRect(iconRect, 2.8f * s, 2.8f * s, strokePaint)
+                        iconPath.reset()
+                        iconPath.moveTo(px(13.5f), py(8f))
+                        iconPath.lineTo(px(17f), py(8f))
+                        iconPath.lineTo(px(17f), py(11.5f))
+                        iconPath.moveTo(px(17f), py(8f))
+                        iconPath.lineTo(px(13f), py(12f))
+                        iconPath.moveTo(px(10.5f), py(16f))
+                        iconPath.lineTo(px(7f), py(16f))
+                        iconPath.lineTo(px(7f), py(12.5f))
+                        iconPath.moveTo(px(7f), py(16f))
+                        iconPath.lineTo(px(11f), py(12f))
+                        canvas.drawPath(iconPath, strokePaint)
+                    }
+                    "mode", "standard_kb" -> {
+                        iconRect.set(px(3f), py(5.5f), px(21f), py(18.5f))
+                        canvas.drawRoundRect(iconRect, 3.2f * s, 3.2f * s, strokePaint)
+                        canvas.drawCircle(px(7f), py(9.5f), 1.0f * s, fillPaint)
+                        canvas.drawCircle(px(10.3f), py(9.5f), 1.0f * s, fillPaint)
+                        canvas.drawCircle(px(13.7f), py(9.5f), 1.0f * s, fillPaint)
+                        canvas.drawCircle(px(17f), py(9.5f), 1.0f * s, fillPaint)
+                        canvas.drawLine(px(7.5f), py(14.8f), px(16.5f), py(14.8f), strokePaint)
+                    }
+                    "gesture_kb" -> {
+                        iconRect.set(px(3f), py(5.5f), px(21f), py(18.5f))
+                        canvas.drawRoundRect(iconRect, 3.2f * s, 3.2f * s, strokePaint)
+                        iconPath.reset()
+                        iconPath.moveTo(px(7f), py(14.5f))
+                        iconPath.quadTo(px(11f), py(8.5f), px(14.5f), py(12.5f))
+                        iconPath.quadTo(px(16f), py(14.5f), px(17.5f), py(9.5f))
+                        canvas.drawPath(iconPath, strokePaint)
+                        canvas.drawCircle(px(17.5f), py(9.5f), 1.3f * s, fillPaint)
+                    }
+                    "floating_kb" -> {
+                        iconRect.set(px(3f), py(3.8f), px(21f), py(20.2f))
+                        canvas.drawRoundRect(iconRect, 3.2f * s, 3.2f * s, strokePaint)
+                        iconRect.set(px(6.5f), py(8.5f), px(17.5f), py(15.5f))
+                        canvas.drawRoundRect(iconRect, 2f * s, 2f * s, strokePaint)
+                        canvas.drawLine(px(9.5f), py(17.8f), px(14.5f), py(17.8f), strokePaint)
+                    }
+                    "edit" -> {
+                        iconPath.reset()
+                        iconPath.moveTo(px(15.2f), py(4.5f))
+                        iconPath.lineTo(px(19.5f), py(8.8f))
+                        iconPath.lineTo(px(9f), py(19.3f))
+                        iconPath.lineTo(px(4.5f), py(19.5f))
+                        iconPath.lineTo(px(4.7f), py(15f))
+                        iconPath.close()
+                        canvas.drawPath(iconPath, strokePaint)
+                    }
+                    "vibration" -> {
+                        iconRect.set(px(7.5f), py(4.2f), px(16.5f), py(19.8f))
+                        canvas.drawRoundRect(iconRect, 2.4f * s, 2.4f * s, strokePaint)
+                        iconPath.reset()
+                        iconPath.moveTo(px(4.5f), py(8f))
+                        iconPath.lineTo(px(3f), py(10f))
+                        iconPath.lineTo(px(4.5f), py(12f))
+                        iconPath.lineTo(px(3f), py(14f))
+                        iconPath.lineTo(px(4.5f), py(16f))
+                        iconPath.moveTo(px(19.5f), py(8f))
+                        iconPath.lineTo(px(21f), py(10f))
+                        iconPath.lineTo(px(19.5f), py(12f))
+                        iconPath.lineTo(px(21f), py(14f))
+                        iconPath.lineTo(px(19.5f), py(16f))
+                        canvas.drawPath(iconPath, strokePaint)
+                    }
+                    "reset" -> {
+                        iconRect.set(px(4.5f), py(4.5f), px(19.5f), py(19.5f))
+                        canvas.drawArc(iconRect, -45f, 275f, false, strokePaint)
+                        iconPath.reset()
+                        iconPath.moveTo(px(5.2f), py(5.5f))
+                        iconPath.lineTo(px(4.8f), py(9.8f))
+                        iconPath.lineTo(px(9.1f), py(9.4f))
+                        canvas.drawPath(iconPath, strokePaint)
+                    }
+                    "check" -> {
+                        iconPath.reset()
+                        iconPath.moveTo(px(5f), py(12.5f))
+                        iconPath.lineTo(px(9.8f), py(17.2f))
+                        iconPath.lineTo(px(19f), py(7f))
+                        canvas.drawPath(iconPath, strokePaint)
+                    }
+                }
+            }
+        }
+
+        class OneUiSwitchView(
+            ctx: Context,
+            initialChecked: Boolean,
+            private val trackOnColor: Int,
+            private val trackOffColor: Int
+        ) : View(ctx) {
+            private var checked = initialChecked
+            private var progress = if (initialChecked) 1f else 0f
+            private var animator: ValueAnimator? = null
+            private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+            }
+            private val trackRect = RectF()
+
+            fun setChecked(next: Boolean, animate: Boolean) {
+                if (checked == next && animator == null) return
+                checked = next
+                animator?.cancel()
+                val target = if (next) 1f else 0f
+                if (!animate) {
+                    progress = target
+                    invalidate()
+                    return
+                }
+                animator = ValueAnimator.ofFloat(progress, target).apply {
+                    duration = 210L
+                    interpolator = oneUiEaseInterpolator
+                    addUpdateListener { anim ->
+                        progress = anim.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+            }
+
+            private fun blendColor(from: Int, to: Int, t: Float): Int {
+                val clamped = t.coerceIn(0f, 1f)
+                val a = (Color.alpha(from) + (Color.alpha(to) - Color.alpha(from)) * clamped).toInt()
+                val r = (Color.red(from) + (Color.red(to) - Color.red(from)) * clamped).toInt()
+                val g = (Color.green(from) + (Color.green(to) - Color.green(from)) * clamped).toInt()
+                val b = (Color.blue(from) + (Color.blue(to) - Color.blue(from)) * clamped).toInt()
+                return Color.argb(a, r, g, b)
+            }
+
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val w = width.toFloat()
+                val h = height.toFloat()
+                if (w <= 2f || h <= 2f) return
+                val rad = h * 0.5f
+                trackRect.set(0f, 0f, w, h)
+                trackPaint.color = blendColor(trackOffColor, trackOnColor, progress)
+                canvas.drawRoundRect(trackRect, rad, rad, trackPaint)
+
+                val inset = 2.3f * density
+                val thumbR = (rad - inset).coerceAtLeast(3f * density)
+                val cx = (inset + thumbR) + progress * (w - (inset + thumbR) * 2f)
+                val cy = h * 0.5f
+                thumbPaint.color = Color.argb(40, 0, 0, 0)
+                canvas.drawCircle(cx, cy + 0.8f * density, thumbR + 0.3f * density, thumbPaint)
+                thumbPaint.color = Color.WHITE
+                canvas.drawCircle(cx, cy, thumbR, thumbPaint)
+            }
         }
 
         val root = LinearLayout(context).apply {
@@ -3821,7 +4046,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             setPadding(pad, pad, pad, pad)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(rootBgHex))
-                cornerRadius = 16f * density
+                cornerRadius = 18f * density
                 setStroke((1 * density).toInt(), Color.parseColor(strokeHex))
             }
             elevation = 14f * density
@@ -3838,13 +4063,17 @@ class FlickKeyboardView @JvmOverloads constructor(
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val editBtn = TextView(context).apply {
-            text = "✎"
-            textSize = 13f
+        val editBtnIcon = OneUiVectorIconView(context, "edit", textMain).apply {
+            val iconPx = (14 * density).toInt()
+            layoutParams = LinearLayout.LayoutParams(iconPx, iconPx)
+        }
+        val editBtn = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (32 * density).toInt()).apply {
+            layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (32 * density).toInt()).apply {
                 marginStart = (3 * density).toInt()
             }
+            addView(editBtnIcon)
         }
         topBar.addView(tabBar)
         topBar.addView(editBtn)
@@ -3863,42 +4092,67 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         lateinit var renderAll: () -> Unit
 
-        fun buildSwitchPill(title: String, isOn: Boolean, marginEndPx: Int, onClick: () -> Unit): LinearLayout {
+        fun animateBodyEntrance() {
+            bodyList.animate().cancel()
+            bodyList.alpha = 0f
+            bodyList.translationY = 7f * density
+            bodyList.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(190L)
+                .setInterpolator(oneUiEaseInterpolator)
+                .start()
+        }
+
+        fun buildSwitchPill(
+            iconType: String,
+            title: String,
+            initialOn: Boolean,
+            marginEndPx: Int,
+            onToggle: (Boolean) -> Unit
+        ): LinearLayout {
+            var checkedState = initialOn
+            val accentColor = Color.parseColor(accentHex)
+            val offTrack = if (isDark) Color.parseColor("#475569") else Color.parseColor("#CBD5E1")
+            val iconView = OneUiVectorIconView(context, iconType, if (checkedState) accentColor else subText).apply {
+                val px = (14.5f * density).toInt()
+                layoutParams = LinearLayout.LayoutParams(px, px).apply {
+                    marginEnd = (6 * density).toInt()
+                }
+            }
+            val switchView = OneUiSwitchView(context, checkedState, accentColor, offTrack).apply {
+                layoutParams = LinearLayout.LayoutParams((34 * density).toInt(), (19 * density).toInt())
+            }
             val pillRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, (36 * density).toInt(), 1f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, (38 * density).toInt(), 1f).apply {
                     marginEnd = marginEndPx
                 }
                 setPadding((8 * density).toInt(), 0, (7 * density).toInt(), 0)
                 background = GradientDrawable().apply {
                     setColor(cardFill)
-                    cornerRadius = 10f * density
+                    cornerRadius = 12f * density
                 }
-                setOnClickListener { onClick() }
+                setOnClickListener {
+                    checkedState = !checkedState
+                    switchView.setChecked(checkedState, animate = true)
+                    iconView.setTintColor(if (checkedState) accentColor else subText)
+                    onToggle(checkedState)
+                }
             }
+            pillRow.addView(iconView)
             pillRow.addView(TextView(context).apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (4 * density).toInt()
+                }
                 text = title
-                textSize = 11f
+                textSize = if (isFloatingMode) 10.2f else 11f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 setTextColor(textMain)
             })
-            pillRow.addView(TextView(context).apply {
-                text = if (isEn) {
-                    if (isOn) "ON" else "OFF"
-                } else {
-                    if (isOn) "បើក" else "បិទ"
-                }
-                textSize = 10f
-                setTextColor(Color.WHITE)
-                setPadding((7 * density).toInt(), (2 * density).toInt(), (7 * density).toInt(), (2 * density).toInt())
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor(if (isOn) accentHex else "#94A3B8"))
-                    cornerRadius = 8f * density
-                }
-            })
+            pillRow.addView(switchView)
             return pillRow
         }
 
@@ -3960,7 +4214,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 ).apply { marginStart = (4 * density).toInt() }
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor(bgHex))
-                    cornerRadius = 7f * density
+                    cornerRadius = 8f * density
                 }
                 setOnClickListener { if (enabled) onClick() }
             }
@@ -3970,22 +4224,19 @@ class FlickKeyboardView @JvmOverloads constructor(
             tabBar.removeAllViews()
             tabOrder.forEachIndexed { idx, tabId ->
                 val selected = !isEditMode && tabId == activeTabId
-                tabBar.addView(TextView(context).apply {
+                val tabPill = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
                     layoutParams = LinearLayout.LayoutParams(0, (32 * density).toInt(), 1f).apply {
                         if (idx < tabOrder.size - 1) marginEnd = (3 * density).toInt()
                     }
-                    text = tabLabel(tabId)
-                    textSize = if (isFloatingMode) 9.5f else 10f
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    gravity = Gravity.CENTER
-                    setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
-                    setTextColor(if (selected) Color.WHITE else textMain)
+                    setPadding((3 * density).toInt(), 0, (3 * density).toInt(), 0)
                     background = GradientDrawable().apply {
                         setColor(if (selected) Color.parseColor(accentHex) else cardFill)
-                        cornerRadius = 9f * density
+                        cornerRadius = 11f * density
                     }
                     setOnClickListener {
+                        if (!isEditMode && activeTabId == tabId) return@setOnClickListener
                         isEditMode = false
                         activeTabId = tabId
                         if (activeTabId == "clipboard") {
@@ -3996,14 +4247,29 @@ class FlickKeyboardView @JvmOverloads constructor(
                             }
                         }
                         renderAll()
+                        animateBodyEntrance()
+                    }
+                }
+                val iconPx = ((if (isFloatingMode) 11f else 12.5f) * density).toInt()
+                tabPill.addView(OneUiVectorIconView(context, tabId, if (selected) Color.WHITE else textMain).apply {
+                    layoutParams = LinearLayout.LayoutParams(iconPx, iconPx).apply {
+                        marginEnd = (2.5f * density).toInt()
                     }
                 })
+                tabPill.addView(TextView(context).apply {
+                    text = tabLabel(tabId)
+                    textSize = if (isFloatingMode) 8.4f else 9.4f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(if (selected) Color.WHITE else textMain)
+                })
+                tabBar.addView(tabPill)
             }
 
-            editBtn.setTextColor(if (isEditMode) Color.WHITE else textMain)
+            editBtnIcon.setTintColor(if (isEditMode) Color.WHITE else textMain)
             editBtn.background = GradientDrawable().apply {
                 setColor(if (isEditMode) Color.parseColor(accentHex) else cardFill)
-                cornerRadius = 9f * density
+                cornerRadius = 11f * density
             }
 
             bodyList.removeAllViews()
@@ -4019,16 +4285,22 @@ class FlickKeyboardView @JvmOverloads constructor(
                     val row = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                        setPadding((9 * density).toInt(), (7 * density).toInt(), (9 * density).toInt(), (7 * density).toInt())
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
                         ).apply { bottomMargin = (4 * density).toInt() }
                         background = GradientDrawable().apply {
                             setColor(cardFill)
-                            cornerRadius = 8f * density
+                            cornerRadius = 10f * density
                         }
                     }
+                    row.addView(OneUiVectorIconView(context, id, textMain).apply {
+                        val px = (15 * density).toInt()
+                        layoutParams = LinearLayout.LayoutParams(px, px).apply {
+                            marginEnd = (8 * density).toInt()
+                        }
+                    })
                     row.addView(TextView(context).apply {
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                         text = tabLabel(id)
@@ -4118,7 +4390,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 ).apply { bottomMargin = (5 * density).toInt() }
                                 background = GradientDrawable().apply {
                                     setColor(cardFill)
-                                    cornerRadius = 9f * density
+                                    cornerRadius = 11f * density
                                 }
                             }
                             row.addView(TextView(context).apply {
@@ -4191,7 +4463,15 @@ class FlickKeyboardView @JvmOverloads constructor(
                             val row = LinearLayout(context).apply {
                                 orientation = LinearLayout.HORIZONTAL
                                 gravity = Gravity.CENTER_VERTICAL
-                                setPadding((8 * density).toInt(), (7 * density).toInt(), (8 * density).toInt(), (7 * density).toInt())
+                                setPadding((10 * density).toInt(), (7 * density).toInt(), (10 * density).toInt(), (7 * density).toInt())
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.MATCH_PARENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT
+                                ).apply { bottomMargin = (4 * density).toInt() }
+                                background = GradientDrawable().apply {
+                                    setColor(cardFill)
+                                    cornerRadius = 11f * density
+                                }
                             }
                             row.addView(TextView(context).apply {
                                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -4223,26 +4503,24 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
                     switchRow.addView(
                         buildSwitchPill(
+                            "sound",
                             if (isEn) "Key Sound" else "សំឡេងចុច",
                             soundEnabled,
                             (5 * density).toInt()
-                        ) {
-                            val next = !soundEnabled
+                        ) { next ->
                             setSoundEnabled(next)
                             listener?.onSoundEnabledChanged(next)
-                            renderAll()
                         }
                     )
                     switchRow.addView(
                         buildSwitchPill(
+                            "vibration",
                             if (isEn) "Vibration" else "ញ័រពេលចុច",
                             vibrationEnabled,
                             0
-                        ) {
-                            val next = !vibrationEnabled
+                        ) { next ->
                             setVibrationEnabled(next)
                             listener?.onVibrationEnabledChanged(next)
-                            renderAll()
                         }
                     )
                     bodyList.addView(switchRow)
@@ -4281,7 +4559,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                                         setPadding((9 * density).toInt(), (7 * density).toInt(), (9 * density).toInt(), (7 * density).toInt())
                                         background = GradientDrawable().apply {
                                             setColor(if (selected) Color.parseColor(accentHex) else cardFill)
-                                            cornerRadius = 10f * density
+                                            cornerRadius = 11f * density
                                         }
                                         setOnClickListener {
                                             setSoundProfile(prof)
@@ -4307,10 +4585,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                                         setTextColor(if (selected) Color.WHITE else textMain)
                                     })
                                     if (selected) {
-                                        titleRow.addView(TextView(context).apply {
-                                            text = "✓"
-                                            textSize = 11.5f
-                                            setTextColor(Color.WHITE)
+                                        titleRow.addView(OneUiVectorIconView(context, "check", Color.WHITE).apply {
+                                            val px = (13 * density).toInt()
+                                            layoutParams = LinearLayout.LayoutParams(px, px)
                                         })
                                     }
                                     card.addView(titleRow)
@@ -4417,6 +4694,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     })
 
                     fun buildModeCard(
+                        iconType: String,
                         title: String,
                         subtitle: String,
                         selected: Boolean,
@@ -4433,18 +4711,36 @@ class FlickKeyboardView @JvmOverloads constructor(
                             setPadding((11 * density).toInt(), (9 * density).toInt(), (11 * density).toInt(), (9 * density).toInt())
                             background = GradientDrawable().apply {
                                 setColor(if (selected) Color.parseColor(accentHex) else cardFill)
-                                cornerRadius = 11f * density
+                                cornerRadius = 12f * density
                             }
                             setOnClickListener { onSelect() }
-                            addView(TextView(context).apply {
-                                text = if (selected) "✓  $title" else title
+                            val titleRow = LinearLayout(context).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                            }
+                            titleRow.addView(OneUiVectorIconView(context, iconType, if (selected) Color.WHITE else Color.parseColor(accentHex)).apply {
+                                val px = (15 * density).toInt()
+                                layoutParams = LinearLayout.LayoutParams(px, px).apply {
+                                    marginEnd = (7 * density).toInt()
+                                }
+                            })
+                            titleRow.addView(TextView(context).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                text = title
                                 textSize = 13f
                                 setTextColor(if (selected) Color.WHITE else textMain)
                             })
+                            if (selected) {
+                                titleRow.addView(OneUiVectorIconView(context, "check", Color.WHITE).apply {
+                                    val px = (14 * density).toInt()
+                                    layoutParams = LinearLayout.LayoutParams(px, px)
+                                })
+                            }
+                            addView(titleRow)
                             addView(TextView(context).apply {
                                 text = subtitle
                                 textSize = 10.5f
-                                setPadding(0, (3 * density).toInt(), 0, 0)
+                                setPadding((22 * density).toInt(), (3 * density).toInt(), 0, 0)
                                 setTextColor(if (selected) Color.parseColor("#DBEAFE") else subText)
                             })
                         }
@@ -4452,6 +4748,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
                     bodyList.addView(
                         buildModeCard(
+                            "standard_kb",
                             "Standard Keyboard",
                             if (isEn) "5-row tap layout · Shift & 1/2 symbols" else "ក្តារចុចស្តង់ដារ · មាន Shift និងផ្ទាំងសញ្ញា 1/2",
                             activeStyle == KeyboardStyleMode.STANDARD
@@ -4462,6 +4759,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     )
                     bodyList.addView(
                         buildModeCard(
+                            "gesture_kb",
                             "Gesture Keyboard",
                             if (isEn) "Dual-character flick keyboard · Tap or flick down" else "ក្តារចុចអូស · ចុចលើ ឬអូសចុះក្រោម",
                             activeStyle == KeyboardStyleMode.GESTURE
@@ -4472,6 +4770,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     )
                     bodyList.addView(
                         buildModeCard(
+                            "floating_kb",
                             "Floating Keyboard",
                             if (isEn) "Movable floating keyboard with 4-corner resize" else "ក្តារចុចអណ្តែត · អូសផ្លាស់ទី និងពង្រីកជ្រុង ៤",
                             activeStyle == KeyboardStyleMode.FLOATING
@@ -4492,21 +4791,31 @@ class FlickKeyboardView @JvmOverloads constructor(
                             setTextColor(subText)
                             setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (8 * density).toInt())
                         })
-                        bodyList.addView(TextView(context).apply {
-                            text = if (isEn) "↺  Reset Position & Size" else "↺  កំណត់ទីតាំង និងទំហំឡើងវិញ"
-                            textSize = 12f
+                        val resetRow = LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER
-                            setTextColor(Color.parseColor(accentHex))
                             setPadding((10 * density).toInt(), (9 * density).toInt(), (10 * density).toInt(), (9 * density).toInt())
                             background = GradientDrawable().apply {
                                 setColor(cardFill)
-                                cornerRadius = 10f * density
+                                cornerRadius = 11f * density
                             }
                             setOnClickListener {
                                 listener?.onResetFloatingBounds()
                                 settingsPopup?.dismiss()
                             }
+                        }
+                        resetRow.addView(OneUiVectorIconView(context, "reset", Color.parseColor(accentHex)).apply {
+                            val px = (14 * density).toInt()
+                            layoutParams = LinearLayout.LayoutParams(px, px).apply {
+                                marginEnd = (6 * density).toInt()
+                            }
                         })
+                        resetRow.addView(TextView(context).apply {
+                            text = if (isEn) "Reset Position & Size" else "កំណត់ទីតាំង និងទំហំឡើងវិញ"
+                            textSize = 12f
+                            setTextColor(Color.parseColor(accentHex))
+                        })
+                        bodyList.addView(resetRow)
                     }
                 }
                 }
@@ -4516,6 +4825,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         editBtn.setOnClickListener {
             isEditMode = !isEditMode
             renderAll()
+            animateBodyEntrance()
         }
 
         root.addView(topBar)
@@ -4553,6 +4863,18 @@ class FlickKeyboardView @JvmOverloads constructor(
             popupX,
             popupY
         )
+        root.alpha = 0f
+        root.scaleX = 0.94f
+        root.scaleY = 0.94f
+        root.translationY = -8f * density
+        root.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(220L)
+            .setInterpolator(oneUiEaseInterpolator)
+            .start()
         invalidate()
     }
 }

@@ -1023,7 +1023,26 @@ object KhmerFlickLayout {
     )
 
     private val englishWordSet: Set<String> by lazy {
-        englishDictionary.map { it.lowercase() }.toHashSet()
+        val out = HashSet<String>(englishDictionary.size + 256)
+        englishDictionary.forEach { out.add(it.lowercase()) }
+        englishCommonTypos.values.forEach { out.add(it.lowercase()) }
+        nextWordBigramsEn.forEach { (k, list) ->
+            out.add(k.lowercase())
+            list.forEach { out.add(it.lowercase()) }
+        }
+        englishSentenceStarters.forEach { out.add(it.lowercase()) }
+        out
+    }
+
+    private val khmerWordSet: Set<String> by lazy {
+        val out = HashSet<String>(khmerDictionary.size + 128)
+        khmerDictionary.forEach { out.add(it) }
+        nextWordBigramsKm.forEach { (k, list) ->
+            out.add(k)
+            list.forEach { out.add(it) }
+        }
+        khmerSentenceStarters.forEach { out.add(it) }
+        out
     }
 
     @Volatile
@@ -1034,6 +1053,8 @@ object KhmerFlickLayout {
 
     @Volatile
     private var fullDictWords: Array<String> = emptyArray()
+
+    fun isFullEnglishDictionaryReady(): Boolean = fullDictReady
 
     fun getFullEnglishWordCount(): Int =
         if (fullDictReady) fullDictWords.size else englishDictionary.size
@@ -1219,6 +1240,20 @@ object KhmerFlickLayout {
         return true
     }
 
+    fun isKnownDictionaryWord(raw: String): Boolean {
+        val clean = cleanWordToken(raw)
+        if (clean.isEmpty()) return false
+        val hasEn = clean.any { it in 'A'..'Z' || it in 'a'..'z' }
+        val hasKh = clean.any { it.code in 0x1780..0x17DC }
+        if (hasKh && khmerWordSet.contains(clean)) return true
+        if (hasEn) {
+            val lower = clean.lowercase()
+            if (englishWordSet.contains(lower)) return true
+            if (fullDictReady && containsExactIgnoreCase(fullDictWords, lower)) return true
+        }
+        return false
+    }
+
     fun autoCorrectEnglishWord(
         word: String,
         customWords: Collection<String> = emptySet(),
@@ -1235,7 +1270,6 @@ object KhmerFlickLayout {
             return if (typoFix[0] in 'A'..'Z') typoFix else matchCase(word, typoFix)
         }
 
-        val freqEn = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } && isValidLearnableWord(k) }
         val maxD = if (lower.length <= 4) 1 else 2
         val extraFull = collectFullDictFuzzyCandidates(lower, maxD)
         val seen = HashSet<String>(englishDictionary.size + extraFull.size + 32)
@@ -1243,7 +1277,6 @@ object KhmerFlickLayout {
         for (w in customWords) {
             if (w.any { c -> c in 'a'..'z' || c in 'A'..'Z' } && seen.add(w)) pool.add(w)
         }
-        for (w in freqEn) if (seen.add(w)) pool.add(w)
         for (w in englishDictionary) if (seen.add(w)) pool.add(w)
         for (w in extraFull) if (seen.add(w)) pool.add(w)
 
@@ -1421,6 +1454,13 @@ object KhmerFlickLayout {
         }
         val prevLower = prevWord.lowercase()
 
+        val customLowerSet = customWords.map { it.lowercase() }.toHashSet()
+        fun isAllowedCandidate(w: String): Boolean {
+            val clean = cleanWordToken(w)
+            if (clean.isEmpty() || !isValidLearnableWord(clean)) return false
+            return customLowerSet.contains(clean.lowercase()) || isKnownDictionaryWord(clean)
+        }
+
         val out = ArrayList<String>(14)
         val seen = HashSet<String>(24)
 
@@ -1432,12 +1472,12 @@ object KhmerFlickLayout {
             }
         }
 
-        // 1. User-learned bigram transitions
+        // 1. User-learned bigram transitions (strictly dictionary or explicitly saved words)
         bigramFreq.entries
             .filter { it.key.startsWith("${prevLower}\t") }
             .sortedByDescending { it.value }
             .map { it.key.substring(prevLower.length + 1) }
-            .filter { isValidLearnableWord(it) && !it.equals(prevWord, ignoreCase = true) }
+            .filter { isAllowedCandidate(it) && !it.equals(prevWord, ignoreCase = true) }
             .forEach(::pushNext)
 
         // 2. Curated language-specific bigrams
@@ -1447,12 +1487,12 @@ object KhmerFlickLayout {
             (nextWordBigramsKm[prevWord] ?: nextWordBigramsKm[prevLower])?.forEach(::pushNext)
         }
 
-        // 3. Frequent valid user words & saved words (only after a recognized typed word)
-        if (out.isNotEmpty() || (wordFreq[prevWord] ?: 0) > 0 || (wordFreq[prevLower] ?: 0) > 0) {
+        // 3. Frequent valid dictionary/saved words (only after a recognized word)
+        if (out.isNotEmpty() || isAllowedCandidate(prevWord)) {
             wordFreq.entries
                 .filter { (w, c) ->
                     c > 0 &&
-                        isValidLearnableWord(w) &&
+                        isAllowedCandidate(w) &&
                         !w.equals(prevWord, ignoreCase = true) &&
                         if (isEn) w.any { it in 'a'..'z' || it in 'A'..'Z' } else w.any { it.code in 0x1780..0x17DC }
                 }
@@ -1504,9 +1544,8 @@ object KhmerFlickLayout {
                 return emptyList()
             }
             val lower = prefix.lowercase()
-            val freqKeys = wordFreq.keys.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } && isValidLearnableWord(k) }
             val customEn = validCustom.filter { k -> k.any { it in 'a'..'z' || it in 'A'..'Z' } }
-            val pool = (customEn + freqKeys + englishDictionary).distinct()
+            val pool = (customEn + englishDictionary).distinct()
             val out = mutableListOf<String>()
             val seenLower = HashSet<String>(24)
 
@@ -1592,9 +1631,8 @@ object KhmerFlickLayout {
         ) {
             return emptyList()
         }
-        val freqKhKeys = wordFreq.keys.filter { k -> k.any { it.code in 0x1780..0x17DC } && isValidLearnableWord(k) }
         val customKh = validCustom.filter { k -> k.any { it.code in 0x1780..0x17DC } }
-        val pool = (customKh + freqKhKeys + khmerDictionary).distinct()
+        val pool = (customKh + khmerDictionary).distinct()
         val matches = pool.filter { it.startsWith(prefix) && it != prefix }
         if (matches.isNotEmpty()) return rank(matches)
         return rank(pool.filter { it.contains(prefix) && it != prefix })
