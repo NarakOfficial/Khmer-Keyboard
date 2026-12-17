@@ -214,7 +214,6 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val idleSettingsTabRects = LinkedHashMap<String, RectF>()
     private val targetSettingsTabRects = LinkedHashMap<String, RectF>()
     private val morphDrawRect = RectF()
-    private val settingsBackdropPaint = Paint()
     private var isAddSavedWordMode = false
     private val addSavedWordDraft = StringBuilder()
     private val addWordBarPillRect = RectF()
@@ -372,8 +371,6 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var settingsPanelRootView: LinearLayout? = null
     private var settingsPanelSwitchAction: ((tabId: String?, editMode: Boolean) -> Unit)? = null
     private var isSettingsPanelShowing: Boolean = false
-    private var panelBackdropProgress: Float = 0f
-    private var panelBackdropAnimator: ValueAnimator? = null
     private var reopenToolbarAfterAddWord = false
 
     private var isDarkSurfaceTheme: Boolean = false
@@ -554,26 +551,6 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
     }
 
-    private fun animatePanelBackdrop(visible: Boolean, immediate: Boolean = false) {
-        val target = if (visible) 1f else 0f
-        panelBackdropAnimator?.cancel()
-        panelBackdropAnimator = null
-        if (immediate || abs(panelBackdropProgress - target) < 0.005f) {
-            panelBackdropProgress = target
-            invalidate()
-            return
-        }
-        panelBackdropAnimator = ValueAnimator.ofFloat(panelBackdropProgress, target).apply {
-            duration = 180L
-            interpolator = oneUiEaseInterpolator
-            addUpdateListener { anim ->
-                panelBackdropProgress = (anim.animatedValue as Float).coerceIn(0f, 1f)
-                invalidate()
-            }
-            start()
-        }
-    }
-
     private fun dismissSettingsPanel(animate: Boolean) {
         isSettingsPanelShowing = false
         settingsPanelSwitchAction = null
@@ -587,7 +564,6 @@ class FlickKeyboardView @JvmOverloads constructor(
             overlay.animate().cancel()
             card?.animate()?.cancel()
             if (animate) {
-                animatePanelBackdrop(false)
                 card?.animate()
                     ?.scaleX(0.96f)
                     ?.scaleY(0.96f)
@@ -605,19 +581,9 @@ class FlickKeyboardView @JvmOverloads constructor(
                     .start()
             } else {
                 (overlay.parent as? ViewGroup)?.removeView(overlay)
-                panelBackdropAnimator?.cancel()
-                panelBackdropProgress = 0f
-                invalidate()
-            }
-        } else {
-            if (!animate) {
-                panelBackdropAnimator?.cancel()
-                panelBackdropProgress = 0f
-                invalidate()
-            } else {
-                animatePanelBackdrop(false)
             }
         }
+        invalidate()
     }
 
     private fun closeSettingsToolbarAndPopup() {
@@ -938,8 +904,6 @@ class FlickKeyboardView @JvmOverloads constructor(
         numberRowAnimator?.cancel()
         settingsBarAnimator?.cancel()
         settingsBarAnimProgress = 0f
-        panelBackdropAnimator?.cancel()
-        panelBackdropProgress = 0f
         sugScroller.abortAnimation()
         emojiScroller.abortAnimation()
         clearAllPointers()
@@ -1405,8 +1369,6 @@ class FlickKeyboardView @JvmOverloads constructor(
         isSettingsEditMode = false
         settingsBarAnimator?.cancel()
         settingsBarAnimProgress = 0f
-        panelBackdropAnimator?.cancel()
-        panelBackdropProgress = 0f
         standardShift = ShiftState.OFF
         standardSymPage = 1
         if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) {
@@ -2172,7 +2134,6 @@ class FlickKeyboardView @JvmOverloads constructor(
         releaseAnimator?.cancel()
         numberRowAnimator?.cancel()
         settingsBarAnimator?.cancel()
-        panelBackdropAnimator?.cancel()
         clearAllPointers()
         sugScroller.abortAnimation()
         sugVelTracker?.recycle()
@@ -2281,11 +2242,19 @@ class FlickKeyboardView @JvmOverloads constructor(
         settingsPanelOverlay?.let { ov ->
             val lp = ov.layoutParams as? FrameLayout.LayoutParams
             val targetTop = (topInset + suggestionBarHeightPx).toInt()
+            val availBodyH = (height - topInset - suggestionBarHeightPx - paddingBottom).toInt()
+            val targetH = availBodyH.coerceIn((140 * density).toInt(), (315 * density).toInt())
             val targetBottom = paddingBottom
-            if (lp != null && (lp.topMargin != targetTop || lp.bottomMargin != targetBottom)) {
+            if (lp != null && (lp.topMargin != targetTop || lp.height != targetH || lp.bottomMargin != targetBottom)) {
                 lp.topMargin = targetTop
+                lp.height = targetH
                 lp.bottomMargin = targetBottom
                 ov.layoutParams = lp
+                val vPadPx = (3f * density).toInt()
+                (settingsPanelRootView?.layoutParams as? FrameLayout.LayoutParams)?.let { rLp ->
+                    rLp.height = (targetH - vPadPx * 2).coerceAtLeast((140 * density).toInt())
+                    settingsPanelRootView?.layoutParams = rLp
+                }
             }
         }
 
@@ -2965,8 +2934,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             canvas.restore()
         }
 
-        val hideBodyCompletely = (isSettingsToolbarOpen && animP >= 0.99f) || (isSettingsPanelShowing && panelBackdropProgress >= 0.99f)
-        if (!hideBodyCompletely && mode == KeyboardMode.EMOJI && !emojiViewportRect.isEmpty) {
+        if (mode == KeyboardMode.EMOJI && !emojiViewportRect.isEmpty) {
             if (emojiItemRects.isEmpty() && activeEmojiCatIndex == 0) {
                 val emptyY = emojiViewportRect.centerY() - (emptyHintPaint.descent() + emptyHintPaint.ascent()) / 2f
                 val emptyText = if (isEnglishAppLang) "No recently used emojis yet" else "មិនទាន់មានរូបអារម្មណ៍ប្រើថ្មីៗទេ"
@@ -3021,12 +2989,12 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         val kbClipTop = topInset + suggestionBarHeightPx + 2f * density
         val needsKeyClip = !isStandardStyle && (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) && numberRowProgress < 0.999f
-        if (!hideBodyCompletely && needsKeyClip) {
+        if (needsKeyClip) {
             canvas.save()
             canvas.clipRect(0f, kbClipTop, width.toFloat(), height.toFloat())
         }
 
-        if (!hideBodyCompletely) for (kr in keyRects) {
+        for (kr in keyRects) {
             val isAnimNumRowKey = needsKeyClip && numberRowKeyIds.contains(kr.key.id)
             val numAlphaRatio = if (isAnimNumRowKey) ((numberRowProgress - 0.10f) / 0.90f).coerceIn(0f, 1f) else 1f
             val numScaleX = if (isAnimNumRowKey) (0.94f + 0.06f * numberRowProgress) else 1f
@@ -3226,27 +3194,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
-        if (!hideBodyCompletely && needsKeyClip) {
+        if (needsKeyClip) {
             canvas.restore()
-        }
-
-        val backdropProgress = maxOf(animP, panelBackdropProgress).coerceIn(0f, 1f)
-        if (backdropProgress > 0.01f && !isAddSavedWordMode) {
-            val baseBackdropColor = when (currentTheme) {
-                KeyboardTheme.DEEP_DARK -> Color.parseColor("#000000")
-                KeyboardTheme.ONEUI_DARK -> Color.parseColor("#17191E")
-                KeyboardTheme.CUSTOM -> Color.parseColor("#0B1020")
-                else -> Color.parseColor("#E4ECF7")
-            }
-            val maxAlpha = if (isCustomTheme) 225 else 255
-            val drawAlpha = (maxAlpha * backdropProgress).toInt().coerceIn(0, 255)
-            settingsBackdropPaint.color = Color.argb(
-                drawAlpha,
-                Color.red(baseBackdropColor),
-                Color.green(baseBackdropColor),
-                Color.blue(baseBackdropColor)
-            )
-            canvas.drawRect(0f, topInset + suggestionBarHeightPx, width.toFloat(), height.toFloat(), settingsBackdropPaint)
         }
     }
 
@@ -4868,7 +4817,6 @@ class FlickKeyboardView @JvmOverloads constructor(
             isSettingsEditMode = requestedEditMode
             activeSettingsTabId = if (requestedEditMode) null else requestedTabId
             isSettingsPanelShowing = true
-            animatePanelBackdrop(true, immediate = panelBackdropProgress >= 0.99f)
             if (openToolbar) {
                 animateSettingsBar(true)
             } else {
@@ -5072,7 +5020,6 @@ class FlickKeyboardView @JvmOverloads constructor(
         isSettingsEditMode = isEditMode
         activeSettingsTabId = if (isEditMode) null else activeTabId
         isSettingsPanelShowing = true
-        animatePanelBackdrop(true)
         if (openToolbar) {
             animateSettingsBar(true)
         } else {
@@ -5816,16 +5763,13 @@ class FlickKeyboardView @JvmOverloads constructor(
         renderAll()
 
         val host = parent as? ViewGroup ?: return
-        val overlayBgColor = when (currentTheme) {
-            KeyboardTheme.DEEP_DARK -> Color.parseColor("#000000")
-            KeyboardTheme.ONEUI_DARK -> Color.parseColor("#17191E")
-            KeyboardTheme.CUSTOM -> Color.argb(225, 11, 16, 32)
-            else -> Color.parseColor("#E4ECF7")
-        }
         val sidePadPx = (5f * density).toInt()
         val vPadPx = (3f * density).toInt()
+        val availH = (height - paddingTop - suggestionBarHeightPx - paddingBottom).toInt()
+        val panelH = availH.coerceIn((140 * density).toInt(), (315 * density).toInt())
+        val cardH = (panelH - vPadPx * 2).coerceAtLeast((140 * density).toInt())
         val overlay = FrameLayout(context).apply {
-            setBackgroundColor(overlayBgColor)
+            setBackgroundColor(Color.TRANSPARENT)
             setPadding(sidePadPx, vPadPx, sidePadPx, vPadPx)
             isClickable = true
             isFocusable = false
@@ -5838,12 +5782,12 @@ class FlickKeyboardView @JvmOverloads constructor(
             root,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
+                cardH
             )
         )
         val overlayLp = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
+            panelH,
             Gravity.TOP
         ).apply {
             topMargin = (paddingTop + suggestionBarHeightPx).toInt()
