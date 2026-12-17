@@ -246,6 +246,9 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var numberRowKeyIds = mutableSetOf<String>()
     private var cachedRingerMode: Int = AudioManager.RINGER_MODE_NORMAL
     private var lastRingerCheckMs: Long = 0L
+    private var cachedAudioMode: Int = AudioManager.MODE_NORMAL
+    private var lastAudioModeCheckMs: Long = 0L
+    private var isGameHostApp: Boolean = false
 
     private val repeatHandler = Handler(Looper.getMainLooper())
     private val repeatBackspaceRunnable = object : Runnable {
@@ -507,7 +510,6 @@ class FlickKeyboardView @JvmOverloads constructor(
         settingsPopup?.dismiss()
         previewBgCache.clear()
         supportedEmojiCache.clear()
-        releaseAudioResources()
         if (customBgBitmap != null || customBgAnimatedDrawable != null) {
             customBgBitmap = null
             customBgAnimatedDrawable?.stop()
@@ -993,6 +995,10 @@ class FlickKeyboardView @JvmOverloads constructor(
         ensureSoundPoolAsync(soundProfile)
     }
 
+    fun setGameHostApp(isGame: Boolean) {
+        isGameHostApp = isGame
+    }
+
     fun setSoundVolume(volume: Float) {
         soundVolume = volume.coerceIn(0.2f, 1.0f)
     }
@@ -1310,7 +1316,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         val pool = SoundPool.Builder()
-            .setMaxStreams(4)
+            .setMaxStreams(6)
             .setAudioAttributes(attrs)
             .build()
         pool.setOnLoadCompleteListener { _, sampleId, status ->
@@ -1371,6 +1377,20 @@ class FlickKeyboardView @JvmOverloads constructor(
         return 0
     }
 
+    private fun playSystemKeyEffect(role: KeyRole?, vol: Float) {
+        val fx = when (role) {
+            KeyRole.BACKSPACE -> AudioManager.FX_KEYPRESS_DELETE
+            KeyRole.ENTER -> AudioManager.FX_KEYPRESS_RETURN
+            KeyRole.SPACE_CENTER -> AudioManager.FX_KEYPRESS_SPACEBAR
+            else -> AudioManager.FX_KEYPRESS_STANDARD
+        }
+        val scaledVol = (vol * 0.92f).coerceIn(0.28f, 1.0f)
+        try {
+            audioManager?.playSoundEffect(fx, scaledVol)
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun triggerKeyFeedback(role: KeyRole? = null, forcePreview: Boolean = false) {
         if (!forcePreview && vibrationEnabled) {
             performKeyVibration(kind = 0)
@@ -1382,6 +1402,18 @@ class FlickKeyboardView @JvmOverloads constructor(
                 lastRingerCheckMs = nowMs
             }
             if (!forcePreview && cachedRingerMode != AudioManager.RINGER_MODE_NORMAL) return
+            if (nowMs - lastAudioModeCheckMs > 800L) {
+                cachedAudioMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+                lastAudioModeCheckMs = nowMs
+            }
+            val vol = soundVolume.coerceIn(0.2f, 1.0f)
+            val inGameOrVoice = isGameHostApp ||
+                cachedAudioMode == AudioManager.MODE_IN_COMMUNICATION ||
+                cachedAudioMode == AudioManager.MODE_IN_CALL
+            if (!forcePreview && inGameOrVoice) {
+                playSystemKeyEffect(role, vol)
+                return
+            }
             ensureSoundPool()
             val roleKey = when (role) {
                 KeyRole.BACKSPACE -> "del"
@@ -1389,14 +1421,18 @@ class FlickKeyboardView @JvmOverloads constructor(
                 KeyRole.SPACE_CENTER -> "space"
                 else -> "std"
             }
-            val vol = soundVolume.coerceIn(0.2f, 1.0f)
             val profKey = soundProfile.id
             val sampleId = pickReadySoundId(
                 profileSampleIds["${profKey}_$roleKey"] ?: 0,
                 profileSampleIds["${profKey}_std"] ?: 0
             )
-            if (sampleId > 0) {
-                soundPool?.play(sampleId, vol, vol, 1, 0, 1.0f)
+            val streamId = if (sampleId > 0) {
+                soundPool?.play(sampleId, vol, vol, 1, 0, 1.0f) ?: 0
+            } else {
+                0
+            }
+            if (streamId == 0 && !forcePreview) {
+                playSystemKeyEffect(role, vol)
             }
         }
     }

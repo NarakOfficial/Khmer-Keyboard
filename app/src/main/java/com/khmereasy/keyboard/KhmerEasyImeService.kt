@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
@@ -182,6 +183,7 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         floatingCard?.animate()?.cancel()
         sizeBadgeView?.animate()?.cancel()
         keyboardView?.enterIdleSleep()
+        keyboardView?.releaseAudioResources()
         keyboardView = null
         kbShell = null
         dragHandleView = null
@@ -1380,6 +1382,18 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         keyboardView?.setSoundEnabled(soundOn)
         keyboardView?.setSoundProfile(KeyboardSoundProfile.fromId(prefs.getString("keyboard_sound_profile", null)))
         keyboardView?.setSoundVolume(prefs.getFloat("sound_volume", 0.75f))
+        val targetPkg = info?.packageName
+        val isGameApp = if (!targetPkg.isNullOrEmpty()) {
+            try {
+                val ai = packageManager.getApplicationInfo(targetPkg, 0)
+                ai.category == ApplicationInfo.CATEGORY_GAME
+            } catch (_: Throwable) {
+                false
+            }
+        } else {
+            false
+        }
+        keyboardView?.setGameHostApp(isGameApp)
         if (soundOn) {
             keyboardView?.prepareAudioIfNeeded()
         }
