@@ -1207,6 +1207,26 @@ class KhmerEasyImeService : InputMethodService(), FlickKeyboardView.OnKeyboardAc
         return clean
     }
 
+    override fun onSaveCustomWord(rawWord: String): String? {
+        val collapsed = rawWord.trim().replace(Regex("[\\s\\u200B]+"), " ")
+        if (collapsed.isEmpty()) return null
+        val clean = if (collapsed.contains(' ')) {
+            collapsed
+        } else {
+            KhmerFlickLayout.cleanWordToken(collapsed).ifEmpty { collapsed }
+        }
+        val hasLetterOrDigit = clean.any { it.isLetterOrDigit() || (it in '\u1780'..'\u17FF') }
+        if (!hasLetterOrDigit || clean.length > 48) return null
+        if (customWords.none { it.equals(clean, ignoreCase = true) }) {
+            customWords.add(clean)
+            val prefs = getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+            persistCustomWords(prefs)
+        }
+        recordWordUsage(clean, 2)
+        refreshSuggestions()
+        return clean
+    }
+
     private fun isWordAllowedToLearn(cleanWord: String): Boolean {
         if (!KhmerFlickLayout.isValidLearnableWord(cleanWord)) return false
         return customWords.any { it.equals(cleanWord, ignoreCase = true) } ||

@@ -74,6 +74,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         fun onMoveCursor(delta: Int)
         fun onApplySuggestion(word: String)
         fun onDoubleSpaceSaveWord(): String?
+        fun onSaveCustomWord(rawWord: String): String?
         fun onThemeChanged(theme: KeyboardTheme)
         fun getSavedWords(): List<String>
         fun onDeleteSavedWord(word: String)
@@ -199,6 +200,12 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var quickTabDownX = 0f
     private var quickTabDownY = 0f
     private var activeSettingsTabId: String = "mode"
+    private var isAddSavedWordMode = false
+    private val addSavedWordDraft = StringBuilder()
+    private val addWordBarPillRect = RectF()
+    private val addWordSaveBtnRect = RectF()
+    private val addWordCancelBtnRect = RectF()
+    private var addWordActionTouch: Int = 0
 
     // Scrollable emoji panel state
     private val emojiViewportRect = RectF()
@@ -275,7 +282,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         override fun run() {
             val hasBackspace = pointerStates.values.any { !it.cancelled && it.keyRect.key.role == KeyRole.BACKSPACE }
             if (hasBackspace) {
-                listener?.onBackspace()
+                dispatchBackspace()
                 repeatHandler.postDelayed(this, 60L)
             }
         }
@@ -302,7 +309,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             current.longPressHandled = true
             performKeyVibration(kind = 2)
             showPreview(current.keyRect, "ៈ", isAccent = true)
-            listener?.onCommitText("ៈ")
+            dispatchTypedText("ៈ")
             invalidate()
         }
     }
@@ -466,6 +473,12 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val quickTabTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
     }
+    private val addWordTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+    }
+    private val addWordStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
     private val oneUiPillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val quickIconPath = Path()
     private val quickIconRect = RectF()
@@ -476,6 +489,65 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
     private val quickIconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
+    }
+
+    private fun dispatchTypedText(text: String) {
+        if (isAddSavedWordMode) {
+            addSavedWordDraft.append(text)
+            invalidate()
+        } else {
+            listener?.onCommitText(text)
+        }
+    }
+
+    private fun dispatchBackspace() {
+        if (isAddSavedWordMode) {
+            val len = addSavedWordDraft.length
+            if (len > 0) {
+                val removeCount = if (len >= 2 && Character.isLowSurrogate(addSavedWordDraft[len - 1])) 2 else 1
+                addSavedWordDraft.delete(len - removeCount, len)
+                invalidate()
+            }
+        } else {
+            listener?.onBackspace()
+        }
+    }
+
+    private fun beginAddSavedWordMode() {
+        isAddSavedWordMode = true
+        addSavedWordDraft.clear()
+        addWordActionTouch = 0
+        if (mode == KeyboardMode.SYMBOLS || mode == KeyboardMode.EMOJI) {
+            mode = previousLang
+            requestLayout()
+            buildLayoutRects()
+        } else {
+            rebuildSuggestionRects()
+        }
+        invalidate()
+    }
+
+    private fun confirmAddSavedWord() {
+        val raw = addSavedWordDraft.toString().trim()
+        val saved = if (raw.isNotEmpty()) listener?.onSaveCustomWord(raw) else null
+        isAddSavedWordMode = false
+        addSavedWordDraft.clear()
+        addWordActionTouch = 0
+        if (saved != null) {
+            performKeyVibration(kind = 1)
+        }
+        rebuildSuggestionRects()
+        invalidate()
+        showSettingsPopup("saved")
+    }
+
+    private fun cancelAddSavedWord() {
+        isAddSavedWordMode = false
+        addSavedWordDraft.clear()
+        addWordActionTouch = 0
+        rebuildSuggestionRects()
+        invalidate()
+        showSettingsPopup("saved")
     }
 
     private fun getOrderedSettingsTabs(): List<String> {
@@ -643,6 +715,16 @@ class FlickKeyboardView @JvmOverloads constructor(
                 strokePaint.color = Color.WHITE
                 strokePaint.strokeWidth = (2.35f * s).coerceAtLeast(1.6f * density)
                 canvas.drawLine(px(7.6f), py(12f), px(16.4f), py(12f), strokePaint)
+            }
+            "add" -> {
+                strokePaint.strokeWidth = (2.2f * s).coerceAtLeast(1.5f * density)
+                canvas.drawLine(px(6f), py(12f), px(18f), py(12f), strokePaint)
+                canvas.drawLine(px(12f), py(6f), px(12f), py(18f), strokePaint)
+            }
+            "close" -> {
+                strokePaint.strokeWidth = (2.1f * s).coerceAtLeast(1.4f * density)
+                canvas.drawLine(px(7f), py(7f), px(17f), py(17f), strokePaint)
+                canvas.drawLine(px(17f), py(7f), px(7f), py(17f), strokePaint)
             }
         }
     }
@@ -1164,6 +1246,9 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     fun resetToMainLayer() {
         lastSpaceTapTimeMs = 0L
+        isAddSavedWordMode = false
+        addSavedWordDraft.clear()
+        addWordActionTouch = 0
         forceDismissPreview()
         clearAllPointers()
         themePopup?.dismiss()
@@ -1967,6 +2052,9 @@ class FlickKeyboardView @JvmOverloads constructor(
     private fun rebuildSuggestionRects() {
         suggestionRects.clear()
         quickSettingsTabRects.clear()
+        addWordBarPillRect.setEmpty()
+        addWordSaveBtnRect.setEmpty()
+        addWordCancelBtnRect.setEmpty()
         sugViewportRect.setEmpty()
         if (width <= 0 || height <= 0) {
             sugMaxScrollX = 0f
@@ -1985,6 +2073,20 @@ class FlickKeyboardView @JvmOverloads constructor(
         val topY = topInset + 2f * density
         val botY = topInset + suggestionBarHeightPx - 2f * density
         sugViewportRect.set(sugStart, topY, contentRight, botY)
+
+        if (isAddSavedWordMode) {
+            sugMaxScrollX = 0f
+            sugScrollX = 0f
+            val pillTop = topInset + 3.5f * density
+            val pillBot = topInset + suggestionBarHeightPx - 3.5f * density
+            val btnGap = 4f * density
+            val cancelW = if (isFloatingMode) 28f * density else 32f * density
+            val saveW = if (isFloatingMode) 32f * density else 36f * density
+            addWordCancelBtnRect.set(contentRight - cancelW, pillTop, contentRight, pillBot)
+            addWordSaveBtnRect.set(addWordCancelBtnRect.left - btnGap - saveW, pillTop, addWordCancelBtnRect.left - btnGap, pillBot)
+            addWordBarPillRect.set(sugStart, pillTop, (addWordSaveBtnRect.left - btnGap).coerceAtLeast(sugStart + 24f * density), pillBot)
+            return
+        }
 
         if (suggestions.isNotEmpty()) {
             sugTextPaint.textSize = suggestionPaint.textSize
@@ -2370,7 +2472,90 @@ class FlickKeyboardView @JvmOverloads constructor(
         val settingsTint = if (isSettingsOpen) enterTextPaint.color else suggestionPaint.color
         drawOneUiSettingsGearIcon(canvas, settingsBtnRect, settingsTint)
 
-        if (suggestionRects.isNotEmpty() && !sugViewportRect.isEmpty) {
+        if (isAddSavedWordMode && !addWordBarPillRect.isEmpty) {
+            val pillRad = minOf(radiusPx, 11f * density)
+            val oneUiBlue = Color.parseColor("#387AFF")
+            canvas.drawRoundRect(addWordBarPillRect, pillRad, pillRad, keyPaint)
+            addWordStrokePaint.color = oneUiBlue
+            addWordStrokePaint.strokeWidth = 1.2f * density
+            canvas.drawRoundRect(addWordBarPillRect, pillRad, pillRad, addWordStrokePaint)
+
+            val iconSz = 13f * density
+            val iconLeft = addWordBarPillRect.left + 8f * density
+            val iconTop = addWordBarPillRect.centerY() - iconSz * 0.5f
+            drawOneUiVectorIconOnCanvas(
+                canvas,
+                "saved",
+                iconLeft,
+                iconTop,
+                iconSz,
+                oneUiBlue,
+                quickIconStrokePaint,
+                quickIconFillPaint,
+                quickIconPath,
+                quickIconRect
+            )
+
+            val textStart = iconLeft + iconSz + 6f * density
+            val textAvailW = (addWordBarPillRect.right - textStart - 10f * density).coerceAtLeast(4f)
+            val draftStr = addSavedWordDraft.toString()
+            addWordTextPaint.textSize = if (isFloatingMode) 11.5f * density else 12.8f * density
+            if (draftStr.isEmpty()) {
+                addWordTextPaint.color = emptyHintPaint.color
+                val hint = if (isEnglishAppLang) "Type word to save..." else "វាយពាក្យថ្មីដើម្បីរក្សាទុក..."
+                val shownHint = TextUtils.ellipsize(hint, addWordTextPaint, textAvailW, TextUtils.TruncateAt.END).toString()
+                val textY = addWordBarPillRect.centerY() - (addWordTextPaint.descent() + addWordTextPaint.ascent()) / 2f
+                canvas.drawText(shownHint, textStart, textY, addWordTextPaint)
+            } else {
+                addWordTextPaint.color = suggestionPaint.color
+                val shownDraft = TextUtils.ellipsize(draftStr, addWordTextPaint, textAvailW, TextUtils.TruncateAt.START).toString()
+                val textY = addWordBarPillRect.centerY() - (addWordTextPaint.descent() + addWordTextPaint.ascent()) / 2f
+                canvas.drawText(shownDraft, textStart, textY, addWordTextPaint)
+                val cursorX = (textStart + addWordTextPaint.measureText(shownDraft) + 1.5f * density)
+                    .coerceAtMost(addWordBarPillRect.right - 6f * density)
+                addWordStrokePaint.color = oneUiBlue
+                addWordStrokePaint.strokeWidth = 1.6f * density
+                canvas.drawLine(
+                    cursorX,
+                    addWordBarPillRect.top + 7f * density,
+                    cursorX,
+                    addWordBarPillRect.bottom - 7f * density,
+                    addWordStrokePaint
+                )
+            }
+
+            val hasDraft = draftStr.trim().isNotEmpty()
+            oneUiPillPaint.color = if (hasDraft) oneUiBlue else actionKeyPaint.color
+            canvas.drawRoundRect(addWordSaveBtnRect, pillRad, pillRad, oneUiPillPaint)
+            val saveIconSz = 14f * density
+            drawOneUiVectorIconOnCanvas(
+                canvas,
+                "check",
+                addWordSaveBtnRect.centerX() - saveIconSz * 0.5f,
+                addWordSaveBtnRect.centerY() - saveIconSz * 0.5f,
+                saveIconSz,
+                if (hasDraft) Color.WHITE else emptyHintPaint.color,
+                quickIconStrokePaint,
+                quickIconFillPaint,
+                quickIconPath,
+                quickIconRect
+            )
+
+            canvas.drawRoundRect(addWordCancelBtnRect, pillRad, pillRad, actionKeyPaint)
+            val closeIconSz = 13f * density
+            drawOneUiVectorIconOnCanvas(
+                canvas,
+                "close",
+                addWordCancelBtnRect.centerX() - closeIconSz * 0.5f,
+                addWordCancelBtnRect.centerY() - closeIconSz * 0.5f,
+                closeIconSz,
+                suggestionPaint.color,
+                quickIconStrokePaint,
+                quickIconFillPaint,
+                quickIconPath,
+                quickIconRect
+            )
+        } else if (suggestionRects.isNotEmpty() && !sugViewportRect.isEmpty) {
             canvas.save()
             canvas.clipRect(sugViewportRect)
             canvas.translate(-sugScrollX, 0f)
@@ -2407,7 +2592,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
             }
             canvas.restore()
-        } else if (quickSettingsTabRects.isNotEmpty() && !sugViewportRect.isEmpty) {
+        } else if (!isSettingsOpen && quickSettingsTabRects.isNotEmpty() && !sugViewportRect.isEmpty) {
             canvas.save()
             canvas.clipRect(sugViewportRect)
             val pillRadius = minOf(radiusPx, 11f * density)
@@ -2950,7 +3135,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         if (!isStandardStyle && (finalState == DragState.SWIPE_DELETE || ps.deletedSteps > 0)) {
             lastSpaceTapTimeMs = 0L
             if (ps.deletedSteps == 0) {
-                listener?.onBackspace()
+                dispatchBackspace()
             }
             return
         }
@@ -2973,7 +3158,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 } else {
                     ps.keyRect.key.top
                 }
-                listener?.onCommitText(out)
+                dispatchTypedText(out)
                 if (isStandardStyle && standardShift == ShiftState.ON) {
                     standardShift = ShiftState.OFF
                     buildLayoutRects()
@@ -3007,7 +3192,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 } else {
                     ps.keyRect.key.top
                 }
-                listener?.onCommitText(out)
+                dispatchTypedText(out)
             }
             KeyRole.SPACE_CENTER -> {
                 when (finalState) {
@@ -3028,27 +3213,32 @@ class FlickKeyboardView @JvmOverloads constructor(
                     DragState.FLICK_UP -> {
                         lastSpaceTapTimeMs = 0L
                         val out = if (!isEnglishEffective() && zeroSpaceEnabled) "\u200B" else " "
-                        listener?.onCommitText(out)
+                        dispatchTypedText(out)
                     }
                     else -> {
-                        val now = SystemClock.uptimeMillis()
-                        val isDoubleSpace = lastSpaceTapTimeMs > 0L && (now - lastSpaceTapTimeMs) <= 340L
-                        if (isDoubleSpace) {
+                        if (isAddSavedWordMode) {
                             lastSpaceTapTimeMs = 0L
-                            val savedWord = listener?.onDoubleSpaceSaveWord()
-                            if (savedWord != null) {
-                                performKeyVibration(kind = 1)
-                                spaceSavedBadgeText = savedWord
-                                spaceSavedBadgeUntilMs = now + 380L
-                                repeatHandler.removeCallbacks(clearSavedBadgeRunnable)
-                                repeatHandler.postDelayed(clearSavedBadgeRunnable, 400L)
-                                invalidate()
+                            dispatchTypedText(" ")
+                        } else {
+                            val now = SystemClock.uptimeMillis()
+                            val isDoubleSpace = lastSpaceTapTimeMs > 0L && (now - lastSpaceTapTimeMs) <= 340L
+                            if (isDoubleSpace) {
+                                lastSpaceTapTimeMs = 0L
+                                val savedWord = listener?.onDoubleSpaceSaveWord()
+                                if (savedWord != null) {
+                                    performKeyVibration(kind = 1)
+                                    spaceSavedBadgeText = savedWord
+                                    spaceSavedBadgeUntilMs = now + 380L
+                                    repeatHandler.removeCallbacks(clearSavedBadgeRunnable)
+                                    repeatHandler.postDelayed(clearSavedBadgeRunnable, 400L)
+                                    invalidate()
+                                } else {
+                                    listener?.onCommitText(" ")
+                                }
                             } else {
+                                lastSpaceTapTimeMs = now
                                 listener?.onCommitText(" ")
                             }
-                        } else {
-                            lastSpaceTapTimeMs = now
-                            listener?.onCommitText(" ")
                         }
                     }
                 }
@@ -3087,10 +3277,16 @@ class FlickKeyboardView @JvmOverloads constructor(
             KeyRole.EMOJI_ITEM -> {
                 recordRecentEmoji(ps.keyRect.key.top)
                 if (activeEmojiCatIndex == 0) buildLayoutRects()
-                listener?.onCommitText(ps.keyRect.key.top)
+                dispatchTypedText(ps.keyRect.key.top)
             }
             KeyRole.BACKSPACE -> Unit
-            KeyRole.ENTER -> listener?.onEnter()
+            KeyRole.ENTER -> {
+                if (isAddSavedWordMode) {
+                    confirmAddSavedWord()
+                } else {
+                    listener?.onEnter()
+                }
+            }
         }
     }
 
@@ -3117,7 +3313,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         triggerKeyFeedback(hit.key.role)
 
         if (hit.key.role == KeyRole.BACKSPACE) {
-            listener?.onBackspace()
+            dispatchBackspace()
             repeatHandler.removeCallbacks(repeatBackspaceRunnable)
             repeatHandler.postDelayed(repeatBackspaceRunnable, 340L)
         } else if (hit.key.role == KeyRole.SYMBOLS_TOGGLE) {
@@ -3154,6 +3350,27 @@ class FlickKeyboardView @JvmOverloads constructor(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     floatingBarDragTracking = false
                     listener?.onFloatingBarDragEnd()
+                    return true
+                }
+                else -> return true
+            }
+        }
+        if (addWordActionTouch != 0) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_UP -> {
+                    val action = addWordActionTouch
+                    addWordActionTouch = 0
+                    if (action == 1 && addWordSaveBtnRect.contains(event.x, event.y)) {
+                        triggerKeyFeedback(null)
+                        confirmAddSavedWord()
+                    } else if (action == 2 && addWordCancelBtnRect.contains(event.x, event.y)) {
+                        triggerKeyFeedback(null)
+                        cancelAddSavedWord()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    addWordActionTouch = 0
                     return true
                 }
                 else -> return true
@@ -3335,7 +3552,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             if (activeEmojiCatIndex == 0) {
                                 buildLayoutRects()
                             }
-                            listener?.onCommitText(chosen)
+                            dispatchTypedText(chosen)
                         }
                     }
                     emojiTouchTracking = false
@@ -3414,6 +3631,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                 val y = event.y
                 if (settingsBtnRect.contains(x, y)) {
                     triggerKeyFeedback(null)
+                    if (isAddSavedWordMode) {
+                        isAddSavedWordMode = false
+                        addSavedWordDraft.clear()
+                        rebuildSuggestionRects()
+                    }
                     val popupShowing = settingsPopup?.isShowing == true
                     val justDismissedByThisTap = (event.eventTime - settingsPopupDismissedAtMs) in -50L..220L
                     if (popupShowing) {
@@ -3428,7 +3650,18 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
                     return true
                 }
-                if (suggestionRects.isNotEmpty() && sugViewportRect.contains(x, y)) {
+                if (isAddSavedWordMode && sugViewportRect.contains(x, y)) {
+                    if (addWordSaveBtnRect.contains(x, y)) {
+                        addWordActionTouch = 1
+                        return true
+                    }
+                    if (addWordCancelBtnRect.contains(x, y)) {
+                        addWordActionTouch = 2
+                        return true
+                    }
+                    return true
+                }
+                if (!isAddSavedWordMode && suggestionRects.isNotEmpty() && sugViewportRect.contains(x, y)) {
                     if (!sugScroller.isFinished) {
                         sugScroller.abortAnimation()
                     }
@@ -3443,7 +3676,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     invalidate()
                     return true
                 }
-                if (suggestionRects.isEmpty() && quickSettingsTabRects.isNotEmpty() && sugViewportRect.contains(x, y)) {
+                if (!isAddSavedWordMode && settingsPopup?.isShowing != true && suggestionRects.isEmpty() && quickSettingsTabRects.isNotEmpty() && sugViewportRect.contains(x, y)) {
                     val idx = quickSettingsTabRects.indexOfFirst { it.second.contains(x, y) }
                     if (idx >= 0) {
                         quickTabTouchTracking = true
@@ -3622,7 +3855,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     val newState = evaluateDragState(ps, x, y, isRelease = false)
                     if (newState == DragState.SWIPE_DELETE && ps.deletedSteps == 0) {
                         ps.deletedSteps = 1
-                        listener?.onBackspace()
+                        dispatchBackspace()
                     }
 
                     if (newState != ps.dragState) {
@@ -4828,6 +5061,29 @@ class FlickKeyboardView @JvmOverloads constructor(
                         text = if (isEn) "Saved Words (${saved.size})" else "ពាក្យបានរក្សាទុក (${saved.size})"
                         textSize = 12f
                         setTextColor(subText)
+                    })
+                    savedHead.addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(
+                            (28 * density).toInt(),
+                            (26 * density).toInt()
+                        ).apply {
+                            if (saved.isNotEmpty()) marginEnd = (6 * density).toInt()
+                        }
+                        background = GradientDrawable().apply {
+                            setColor(cardFill)
+                            cornerRadius = 13f * density
+                        }
+                        addView(OneUiVectorIconView(context, "add", Color.parseColor(accentHex)).apply {
+                            val px = (15 * density).toInt()
+                            layoutParams = LinearLayout.LayoutParams(px, px)
+                        })
+                        setOnClickListener {
+                            settingsPopup?.dismiss()
+                            settingsPopup = null
+                            beginAddSavedWordMode()
+                        }
                     })
                     if (saved.isNotEmpty()) {
                         savedHead.addView(TextView(context).apply {
