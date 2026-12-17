@@ -207,6 +207,12 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var activeSettingsTabId: String? = null
     private var isSettingsEditMode = false
     private val settingsEditBtnRect = RectF()
+    private var settingsBarAnimProgress: Float = 0f
+    private var settingsBarAnimator: ValueAnimator? = null
+    private val idleSettingsTabRects = LinkedHashMap<String, RectF>()
+    private val targetSettingsTabRects = LinkedHashMap<String, RectF>()
+    private val morphDrawRect = RectF()
+    private val settingsBackdropPaint = Paint()
     private var isAddSavedWordMode = false
     private val addSavedWordDraft = StringBuilder()
     private val addWordBarPillRect = RectF()
@@ -370,8 +376,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             isSettingsToolbarOpen = false
             activeSettingsTabId = null
             isSettingsEditMode = false
-            rebuildSuggestionRects()
-            invalidate()
+            animateSettingsBar(false)
         }
     }
 
@@ -532,6 +537,27 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
     }
 
+    private fun animateSettingsBar(open: Boolean, immediate: Boolean = false) {
+        val target = if (open) 1f else 0f
+        settingsBarAnimator?.cancel()
+        settingsBarAnimator = null
+        rebuildSuggestionRects()
+        if (immediate || abs(settingsBarAnimProgress - target) < 0.005f) {
+            settingsBarAnimProgress = target
+            invalidate()
+            return
+        }
+        settingsBarAnimator = ValueAnimator.ofFloat(settingsBarAnimProgress, target).apply {
+            duration = 215L
+            interpolator = oneUiEaseInterpolator
+            addUpdateListener { anim ->
+                settingsBarAnimProgress = (anim.animatedValue as Float).coerceIn(0f, 1f)
+                invalidate()
+            }
+            start()
+        }
+    }
+
     private fun closeSettingsToolbarAndPopup() {
         repeatHandler.removeCallbacks(dismissToolbarCleanupRunnable)
         suppressToolbarResetOnDismiss = true
@@ -541,14 +567,15 @@ class FlickKeyboardView @JvmOverloads constructor(
         isSettingsToolbarOpen = false
         activeSettingsTabId = null
         isSettingsEditMode = false
-        rebuildSuggestionRects()
-        invalidate()
+        animateSettingsBar(false)
     }
 
     private fun beginAddSavedWordMode() {
         isSettingsToolbarOpen = false
         activeSettingsTabId = null
         isSettingsEditMode = false
+        settingsBarAnimator?.cancel()
+        settingsBarAnimProgress = 0f
         isAddSavedWordMode = true
         addSavedWordDraft.clear()
         addWordActionTouch = 0
@@ -574,8 +601,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         isSettingsToolbarOpen = true
         isSettingsEditMode = false
         activeSettingsTabId = "saved"
-        rebuildSuggestionRects()
-        invalidate()
+        animateSettingsBar(true, immediate = true)
         showSettingsPopup("saved", editMode = false)
     }
 
@@ -586,8 +612,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         isSettingsToolbarOpen = true
         isSettingsEditMode = false
         activeSettingsTabId = "saved"
-        rebuildSuggestionRects()
-        invalidate()
+        animateSettingsBar(true, immediate = true)
         showSettingsPopup("saved", editMode = false)
     }
 
@@ -837,6 +862,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         pressAnimator?.cancel()
         releaseAnimator?.cancel()
         numberRowAnimator?.cancel()
+        settingsBarAnimator?.cancel()
+        settingsBarAnimProgress = 0f
         sugScroller.abortAnimation()
         emojiScroller.abortAnimation()
         clearAllPointers()
@@ -2064,6 +2091,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         pressAnimator?.cancel()
         releaseAnimator?.cancel()
         numberRowAnimator?.cancel()
+        settingsBarAnimator?.cancel()
         clearAllPointers()
         sugScroller.abortAnimation()
         sugVelTracker?.recycle()
@@ -2099,6 +2127,8 @@ class FlickKeyboardView @JvmOverloads constructor(
     private fun rebuildSuggestionRects() {
         suggestionRects.clear()
         quickSettingsTabRects.clear()
+        idleSettingsTabRects.clear()
+        targetSettingsTabRects.clear()
         settingsEditBtnRect.setEmpty()
         addWordBarPillRect.setEmpty()
         addWordSaveBtnRect.setEmpty()
@@ -2136,24 +2166,42 @@ class FlickKeyboardView @JvmOverloads constructor(
             return
         }
 
+        val tabs = getOrderedSettingsTabs()
+        val pillTop = topInset + 3.5f * density
+        val pillBot = topInset + suggestionBarHeightPx - 3.5f * density
+
+        // Precompute idle 2-tab (Clip + Saved) rects expanding cleanly across 100% of sugViewportRect
+        val idleTabs = tabs.filter { it == "clipboard" || it == "saved" }
+        val idleGap = if (isFloatingMode) 3.5f * density else 5f * density
+        val idleTotalGap = idleGap * (idleTabs.size - 1).coerceAtLeast(0)
+        val idlePillW = ((sugUsableW - idleTotalGap) / idleTabs.size.coerceAtLeast(1)).coerceAtLeast(1f)
+        var idleCurX = sugStart
+        idleTabs.forEachIndexed { idx, tabId ->
+            val rightX = if (idx == idleTabs.lastIndex) contentRight else idleCurX + idlePillW
+            idleSettingsTabRects[tabId] = RectF(idleCurX, pillTop, rightX, pillBot)
+            idleCurX = rightX + idleGap
+        }
+
+        // Precompute full 5-tab + Edit rects across sugViewportRect
+        val targetGap = if (isFloatingMode) 2.2f * density else 3f * density
+        val editW = if (isFloatingMode) 26f * density else 30f * density
+        settingsEditBtnRect.set(contentRight - editW, pillTop, contentRight, pillBot)
+        val tabsRight = (settingsEditBtnRect.left - targetGap).coerceAtLeast(sugStart + 1f)
+        val tabsUsableW = (tabsRight - sugStart).coerceAtLeast(1f)
+        val targetTotalGap = targetGap * (tabs.size - 1).coerceAtLeast(0)
+        val targetPillW = ((tabsUsableW - targetTotalGap) / tabs.size.coerceAtLeast(1)).coerceAtLeast(1f)
+        var targetCurX = sugStart
+        tabs.forEachIndexed { idx, tabId ->
+            val rightX = if (idx == tabs.lastIndex) tabsRight else targetCurX + targetPillW
+            targetSettingsTabRects[tabId] = RectF(targetCurX, pillTop, rightX, pillBot)
+            targetCurX = rightX + targetGap
+        }
+
         if (isSettingsToolbarOpen) {
             sugMaxScrollX = 0f
             sugScrollX = 0f
-            val tabs = getOrderedSettingsTabs()
-            val pillTop = topInset + 3.5f * density
-            val pillBot = topInset + suggestionBarHeightPx - 3.5f * density
-            val gap = if (isFloatingMode) 2.2f * density else 3f * density
-            val editW = if (isFloatingMode) 26f * density else 30f * density
-            settingsEditBtnRect.set(contentRight - editW, pillTop, contentRight, pillBot)
-            val tabsRight = (settingsEditBtnRect.left - gap).coerceAtLeast(sugStart + 1f)
-            val tabsUsableW = (tabsRight - sugStart).coerceAtLeast(1f)
-            val totalGap = gap * (tabs.size - 1).coerceAtLeast(0)
-            val pillW = ((tabsUsableW - totalGap) / tabs.size.coerceAtLeast(1)).coerceAtLeast(1f)
-            var curX = sugStart
-            tabs.forEachIndexed { idx, tabId ->
-                val rightX = if (idx == tabs.lastIndex) tabsRight else curX + pillW
-                quickSettingsTabRects.add(tabId to RectF(curX, pillTop, rightX, pillBot))
-                curX = rightX + gap
+            tabs.forEach { tabId ->
+                targetSettingsTabRects[tabId]?.let { quickSettingsTabRects.add(tabId to it) }
             }
             return
         }
@@ -2193,22 +2241,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         } else {
             sugMaxScrollX = 0f
             sugScrollX = 0f
-            val idleTabs = getOrderedSettingsTabs().filter { it == "clipboard" || it == "saved" }
-            val gap = if (isFloatingMode) 3f * density else 5f * density
-            val pillW = if (isFloatingMode) {
-                ((sugUsableW - gap) * 0.44f).coerceAtMost(74f * density)
-            } else {
-                (sugUsableW * 0.27f).coerceIn(68f * density, 94f * density)
-            }
-            val pillTop = topInset + 3.5f * density
-            val pillBot = topInset + suggestionBarHeightPx - 3.5f * density
-            var curX = sugStart
             idleTabs.forEach { tabId ->
-                val rightX = (curX + pillW).coerceAtMost(contentRight)
-                if (rightX > curX + 10f * density) {
-                    quickSettingsTabRects.add(tabId to RectF(curX, pillTop, rightX, pillBot))
-                }
-                curX = rightX + gap
+                idleSettingsTabRects[tabId]?.let { quickSettingsTabRects.add(tabId to it) }
             }
         }
     }
@@ -2547,6 +2581,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         val settingsTint = if (isSettingsOpen) enterTextPaint.color else suggestionPaint.color
         drawOneUiSettingsGearIcon(canvas, settingsBtnRect, settingsTint)
 
+        val animP = settingsBarAnimProgress.coerceIn(0f, 1f)
         if (isAddSavedWordMode && !addWordBarPillRect.isEmpty) {
             val pillRad = minOf(radiusPx, 11f * density)
             val oneUiBlue = Color.parseColor("#387AFF")
@@ -2630,7 +2665,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 quickIconPath,
                 quickIconRect
             )
-        } else if (!isSettingsToolbarOpen && suggestionRects.isNotEmpty() && !sugViewportRect.isEmpty) {
+        } else if (!isSettingsToolbarOpen && animP <= 0.01f && suggestionRects.isNotEmpty() && !sugViewportRect.isEmpty) {
             canvas.save()
             canvas.clipRect(sugViewportRect)
             canvas.translate(-sugScrollX, 0f)
@@ -2667,28 +2702,49 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
             }
             canvas.restore()
-        } else if (quickSettingsTabRects.isNotEmpty() && !sugViewportRect.isEmpty) {
+        } else if (targetSettingsTabRects.isNotEmpty() && !sugViewportRect.isEmpty) {
             canvas.save()
             canvas.clipRect(sugViewportRect)
             val pillRadius = minOf(radiusPx, 11f * density)
             val iconSize = if (isFloatingMode) 11f * density else 12.2f * density
-            val gapBetween = if (isFloatingMode) 2.2f * density else 3f * density
-            quickTabTextPaint.textSize = if (isFloatingMode) 8.2f * density else 9.2f * density
+            val gapBetween = if (isFloatingMode) 2.2f * density else 3.2f * density
+            quickTabTextPaint.textSize = if (isFloatingMode) 8.3f * density else 9.4f * density
             val padInner = 3.5f * density
-            quickSettingsTabRects.forEachIndexed { idx, (tabId, rect) ->
-                val isActiveTab = isSettingsToolbarOpen && !isSettingsEditMode && tabId == activeSettingsTabId
-                val isPressedTab = idx == pressedQuickTabIndex
+            val savedTextAlpha = quickTabTextPaint.alpha
+            val savedStrokeAlpha = quickIconStrokePaint.alpha
+            val savedFillAlpha = quickIconFillPaint.alpha
+            val savedActionAlpha = actionKeyPaint.alpha
+            val savedPressedAlpha = keyPressedPaint.alpha
+            val savedBorderAlpha = customKeyBorderPaint.alpha
+
+            fun drawQuickPill(tabId: String, rect: RectF, isActiveTab: Boolean, isPressedTab: Boolean, alphaFrac: Float, scaleFrac: Float) {
+                val aFrac = alphaFrac.coerceIn(0f, 1f)
+                if (aFrac <= 0.01f) return
+                val needScale = scaleFrac < 0.999f
+                if (needScale) {
+                    canvas.save()
+                    canvas.scale(scaleFrac, 0.88f + 0.12f * scaleFrac, rect.centerX(), rect.centerY())
+                }
                 if (isActiveTab) {
                     oneUiPillPaint.color = Color.parseColor("#387AFF")
+                    oneUiPillPaint.alpha = (255 * aFrac).toInt().coerceIn(0, 255)
                     canvas.drawRoundRect(rect, pillRadius, pillRadius, oneUiPillPaint)
+                    oneUiPillPaint.alpha = 255
                 } else {
                     val fill = if (isPressedTab) keyPressedPaint else actionKeyPaint
+                    val origAlpha = fill.alpha
+                    fill.alpha = (origAlpha * aFrac).toInt().coerceIn(0, 255)
                     canvas.drawRoundRect(rect, pillRadius, pillRadius, fill)
+                    fill.alpha = origAlpha
                     if (isCustomTheme) {
+                        customKeyBorderPaint.alpha = (savedBorderAlpha * aFrac).toInt().coerceIn(0, 255)
                         canvas.drawRoundRect(rect, pillRadius, pillRadius, customKeyBorderPaint)
+                        customKeyBorderPaint.alpha = savedBorderAlpha
                     }
                 }
-                val fgColor = if (isActiveTab) Color.WHITE else suggestionPaint.color
+                val fgBase = if (isActiveTab) Color.WHITE else suggestionPaint.color
+                val fgAlpha = (Color.alpha(fgBase) * aFrac).toInt().coerceIn(0, 255)
+                val fgColor = Color.argb(fgAlpha, Color.red(fgBase), Color.green(fgBase), Color.blue(fgBase))
                 quickTabTextPaint.color = fgColor
                 val maxLabelW = (rect.width() - iconSize - gapBetween - padInner * 2f).coerceAtLeast(1f)
                 val rawLabel = settingsTabLabel(tabId)
@@ -2717,18 +2773,37 @@ class FlickKeyboardView @JvmOverloads constructor(
                 val textX = startX + iconSize + gapBetween
                 val textY = rect.centerY() - (quickTabTextPaint.descent() + quickTabTextPaint.ascent()) / 2f
                 canvas.drawText(shownLabel, textX, textY, quickTabTextPaint)
+                if (needScale) {
+                    canvas.restore()
+                }
             }
-            if (isSettingsToolbarOpen && !settingsEditBtnRect.isEmpty) {
+
+            fun drawEditButton(alphaFrac: Float, scaleFrac: Float) {
+                if (settingsEditBtnRect.isEmpty || alphaFrac <= 0.01f) return
+                val needScale = scaleFrac < 0.999f
+                if (needScale) {
+                    canvas.save()
+                    canvas.scale(scaleFrac, 0.88f + 0.12f * scaleFrac, settingsEditBtnRect.centerX(), settingsEditBtnRect.centerY())
+                }
                 if (isSettingsEditMode) {
                     oneUiPillPaint.color = Color.parseColor("#387AFF")
+                    oneUiPillPaint.alpha = (255 * alphaFrac).toInt().coerceIn(0, 255)
                     canvas.drawRoundRect(settingsEditBtnRect, pillRadius, pillRadius, oneUiPillPaint)
+                    oneUiPillPaint.alpha = 255
                 } else {
                     val fill = if (pressedEditBtn) keyPressedPaint else actionKeyPaint
+                    val origAlpha = fill.alpha
+                    fill.alpha = (origAlpha * alphaFrac).toInt().coerceIn(0, 255)
                     canvas.drawRoundRect(settingsEditBtnRect, pillRadius, pillRadius, fill)
+                    fill.alpha = origAlpha
                     if (isCustomTheme) {
+                        customKeyBorderPaint.alpha = (savedBorderAlpha * alphaFrac).toInt().coerceIn(0, 255)
                         canvas.drawRoundRect(settingsEditBtnRect, pillRadius, pillRadius, customKeyBorderPaint)
+                        customKeyBorderPaint.alpha = savedBorderAlpha
                     }
                 }
+                val fgBase = if (isSettingsEditMode) Color.WHITE else suggestionPaint.color
+                val fgColor = Color.argb((Color.alpha(fgBase) * alphaFrac).toInt().coerceIn(0, 255), Color.red(fgBase), Color.green(fgBase), Color.blue(fgBase))
                 val editIconSz = if (isFloatingMode) 12f * density else 13.5f * density
                 drawOneUiVectorIconOnCanvas(
                     canvas,
@@ -2736,17 +2811,70 @@ class FlickKeyboardView @JvmOverloads constructor(
                     settingsEditBtnRect.centerX() - editIconSz * 0.5f,
                     settingsEditBtnRect.centerY() - editIconSz * 0.5f,
                     editIconSz,
-                    if (isSettingsEditMode) Color.WHITE else suggestionPaint.color,
+                    fgColor,
                     quickIconStrokePaint,
                     quickIconFillPaint,
                     quickIconPath,
                     quickIconRect
                 )
+                if (needScale) {
+                    canvas.restore()
+                }
             }
+
+            val morphFromTwoIdle = suggestions.isEmpty()
+            if (morphFromTwoIdle) {
+                val emergeAlpha = ((animP - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                val emergeScale = 0.72f + 0.28f * emergeAlpha
+                if (emergeAlpha > 0.01f) {
+                    targetSettingsTabRects.forEach { (tabId, tRect) ->
+                        if (tabId != "clipboard" && tabId != "saved") {
+                            val qIdx = quickSettingsTabRects.indexOfFirst { it.first == tabId }
+                            val isAct = isSettingsToolbarOpen && !isSettingsEditMode && tabId == activeSettingsTabId
+                            val isPrs = qIdx >= 0 && qIdx == pressedQuickTabIndex
+                            drawQuickPill(tabId, tRect, isAct, isPrs, emergeAlpha, emergeScale)
+                        }
+                    }
+                    drawEditButton(emergeAlpha, emergeScale)
+                }
+                targetSettingsTabRects.forEach { (tabId, tRect) ->
+                    if (tabId == "clipboard" || tabId == "saved") {
+                        val idleR = idleSettingsTabRects[tabId] ?: tRect
+                        morphDrawRect.set(
+                            idleR.left + (tRect.left - idleR.left) * animP,
+                            idleR.top + (tRect.top - idleR.top) * animP,
+                            idleR.right + (tRect.right - idleR.right) * animP,
+                            idleR.bottom + (tRect.bottom - idleR.bottom) * animP
+                        )
+                        val qIdx = quickSettingsTabRects.indexOfFirst { it.first == tabId }
+                        val isAct = isSettingsToolbarOpen && !isSettingsEditMode && tabId == activeSettingsTabId
+                        val isPrs = qIdx >= 0 && qIdx == pressedQuickTabIndex
+                        drawQuickPill(tabId, morphDrawRect, isAct, isPrs, 1f, 1f)
+                    }
+                }
+            } else {
+                val emergeAlpha = animP.coerceIn(0f, 1f)
+                val emergeScale = 0.86f + 0.14f * emergeAlpha
+                targetSettingsTabRects.forEach { (tabId, tRect) ->
+                    val qIdx = quickSettingsTabRects.indexOfFirst { it.first == tabId }
+                    val isAct = isSettingsToolbarOpen && !isSettingsEditMode && tabId == activeSettingsTabId
+                    val isPrs = qIdx >= 0 && qIdx == pressedQuickTabIndex
+                    drawQuickPill(tabId, tRect, isAct, isPrs, emergeAlpha, emergeScale)
+                }
+                drawEditButton(emergeAlpha, emergeScale)
+            }
+
+            quickTabTextPaint.alpha = savedTextAlpha
+            quickIconStrokePaint.alpha = savedStrokeAlpha
+            quickIconFillPaint.alpha = savedFillAlpha
+            actionKeyPaint.alpha = savedActionAlpha
+            keyPressedPaint.alpha = savedPressedAlpha
+            customKeyBorderPaint.alpha = savedBorderAlpha
             canvas.restore()
         }
 
-        if (mode == KeyboardMode.EMOJI && !emojiViewportRect.isEmpty) {
+        val hideBodyCompletely = isSettingsToolbarOpen && animP >= 0.99f
+        if (!hideBodyCompletely && mode == KeyboardMode.EMOJI && !emojiViewportRect.isEmpty) {
             if (emojiItemRects.isEmpty() && activeEmojiCatIndex == 0) {
                 val emptyY = emojiViewportRect.centerY() - (emptyHintPaint.descent() + emptyHintPaint.ascent()) / 2f
                 val emptyText = if (isEnglishAppLang) "No recently used emojis yet" else "មិនទាន់មានរូបអារម្មណ៍ប្រើថ្មីៗទេ"
@@ -2801,12 +2929,12 @@ class FlickKeyboardView @JvmOverloads constructor(
 
         val kbClipTop = topInset + suggestionBarHeightPx + 2f * density
         val needsKeyClip = !isStandardStyle && (mode == KeyboardMode.KHMER || mode == KeyboardMode.ENGLISH) && numberRowProgress < 0.999f
-        if (needsKeyClip) {
+        if (!hideBodyCompletely && needsKeyClip) {
             canvas.save()
             canvas.clipRect(0f, kbClipTop, width.toFloat(), height.toFloat())
         }
 
-        for (kr in keyRects) {
+        if (!hideBodyCompletely) for (kr in keyRects) {
             val isAnimNumRowKey = needsKeyClip && numberRowKeyIds.contains(kr.key.id)
             val numAlphaRatio = if (isAnimNumRowKey) ((numberRowProgress - 0.10f) / 0.90f).coerceIn(0f, 1f) else 1f
             val numScaleX = if (isAnimNumRowKey) (0.94f + 0.06f * numberRowProgress) else 1f
@@ -3006,8 +3134,26 @@ class FlickKeyboardView @JvmOverloads constructor(
             }
         }
 
-        if (needsKeyClip) {
+        if (!hideBodyCompletely && needsKeyClip) {
             canvas.restore()
+        }
+
+        if (animP > 0.01f && !isAddSavedWordMode) {
+            val baseBackdropColor = when (currentTheme) {
+                KeyboardTheme.DEEP_DARK -> Color.parseColor("#000000")
+                KeyboardTheme.ONEUI_DARK -> Color.parseColor("#17191E")
+                KeyboardTheme.CUSTOM -> Color.parseColor("#0B1020")
+                else -> Color.parseColor("#E4ECF7")
+            }
+            val maxAlpha = if (isCustomTheme) 225 else 255
+            val drawAlpha = (maxAlpha * animP).toInt().coerceIn(0, 255)
+            settingsBackdropPaint.color = Color.argb(
+                drawAlpha,
+                Color.red(baseBackdropColor),
+                Color.green(baseBackdropColor),
+                Color.blue(baseBackdropColor)
+            )
+            canvas.drawRect(0f, topInset + suggestionBarHeightPx, width.toFloat(), height.toFloat(), settingsBackdropPaint)
         }
     }
 
@@ -3777,8 +3923,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         isSettingsToolbarOpen = true
                         activeSettingsTabId = null
                         isSettingsEditMode = false
-                        rebuildSuggestionRects()
-                        invalidate()
+                        animateSettingsBar(true)
                     }
                     return true
                 }
@@ -3833,6 +3978,10 @@ class FlickKeyboardView @JvmOverloads constructor(
                 if (isFloatingMode && y < paddingTop + suggestionBarHeightPx) {
                     floatingBarDragTracking = true
                     listener?.onFloatingBarDragStart(event.rawX, event.rawY)
+                    return true
+                }
+
+                if (isSettingsToolbarOpen) {
                     return true
                 }
 
@@ -4826,7 +4975,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         isSettingsToolbarOpen = true
         isSettingsEditMode = isEditMode
         activeSettingsTabId = if (isEditMode) null else activeTabId
-        rebuildSuggestionRects()
+        animateSettingsBar(true)
         if (activeTabId == "clipboard" && !isEditMode) {
             val latestClip2 = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                 ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
