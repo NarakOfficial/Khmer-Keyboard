@@ -1,6 +1,7 @@
 package com.khmereasy.keyboard
 
 import android.animation.ValueAnimator
+import android.app.NotificationManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -31,6 +32,7 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.AttributeSet
@@ -136,12 +138,21 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val audioManager by lazy {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
+    private val notificationManager by lazy {
+        context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    }
     private var soundPool: SoundPool? = null
     @Volatile
     private var soundPoolPreparing = false
     private val loadedSoundIds = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
     private val profileSampleIds = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val loadedProfiles = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private var gameSoundPool: SoundPool? = null
+    @Volatile
+    private var gameSoundPoolPreparing = false
+    private val gameLoadedSoundIds = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+    private val gameProfileSampleIds = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val gameLoadedProfiles = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private var activeEmojiCatIndex: Int = 1
     private var recentEmojisLoaded: Boolean = false
@@ -248,6 +259,8 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var lastRingerCheckMs: Long = 0L
     private var cachedAudioMode: Int = AudioManager.MODE_NORMAL
     private var lastAudioModeCheckMs: Long = 0L
+    private var cachedDndActive: Boolean = false
+    private var lastDndCheckMs: Long = 0L
     private var isGameHostApp: Boolean = false
 
     private val repeatHandler = Handler(Looper.getMainLooper())
@@ -993,10 +1006,16 @@ class FlickKeyboardView @JvmOverloads constructor(
     fun prepareAudioIfNeeded() {
         if (!soundEnabled) return
         ensureSoundPoolAsync(soundProfile)
+        if (isGameHostApp || isDndActiveNow(System.currentTimeMillis())) {
+            ensureGameSoundPoolAsync(soundProfile)
+        }
     }
 
     fun setGameHostApp(isGame: Boolean) {
         isGameHostApp = isGame
+        if (isGame && soundEnabled) {
+            ensureGameSoundPoolAsync(soundProfile)
+        }
     }
 
     fun setSoundVolume(volume: Float) {
@@ -1355,6 +1374,58 @@ class FlickKeyboardView @JvmOverloads constructor(
         }.start()
     }
 
+    @Synchronized
+    private fun createOrGetGameSoundPool(): SoundPool {
+        gameSoundPool?.let { return it }
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val pool = SoundPool.Builder()
+            .setMaxStreams(6)
+            .setAudioAttributes(attrs)
+            .build()
+        pool.setOnLoadCompleteListener { _, sampleId, status ->
+            if (status == 0) gameLoadedSoundIds.add(sampleId)
+        }
+        gameSoundPool = pool
+        return pool
+    }
+
+    @Synchronized
+    private fun loadGameProfileSamples(pool: SoundPool, targetProfile: KeyboardSoundProfile) {
+        if (!gameLoadedProfiles.add(targetProfile.id)) return
+        listOf("std", "space", "del", "enter").forEach { rk ->
+            writeProfileWav(targetProfile, rk)?.let { path ->
+                val id = pool.load(path, 1)
+                if (id > 0) gameProfileSampleIds["${targetProfile.id}_$rk"] = id
+            }
+        }
+    }
+
+    private fun ensureGameSoundPoolAsync(targetProfile: KeyboardSoundProfile) {
+        val alreadyReady = gameSoundPool != null && gameLoadedProfiles.contains(targetProfile.id)
+        if (alreadyReady || gameSoundPoolPreparing) return
+        gameSoundPoolPreparing = true
+        Thread {
+            try {
+                val pool = createOrGetGameSoundPool()
+                loadGameProfileSamples(pool, targetProfile)
+            } catch (_: Throwable) {
+            } finally {
+                gameSoundPoolPreparing = false
+            }
+        }.apply {
+            isDaemon = true
+            name = "KbGameAudioPrep"
+        }.start()
+    }
+
+    private fun ensureGameSoundPool() {
+        val pool = createOrGetGameSoundPool()
+        loadGameProfileSamples(pool, soundProfile)
+    }
+
     private fun ensureSoundPool() {
         val pool = createOrGetSoundPool()
         loadProfileSamples(pool, soundProfile)
@@ -1368,6 +1439,12 @@ class FlickKeyboardView @JvmOverloads constructor(
         profileSampleIds.clear()
         loadedProfiles.clear()
         soundPoolPreparing = false
+        gameSoundPool?.release()
+        gameSoundPool = null
+        gameLoadedSoundIds.clear()
+        gameProfileSampleIds.clear()
+        gameLoadedProfiles.clear()
+        gameSoundPoolPreparing = false
     }
 
     private fun pickReadySoundId(vararg ids: Int): Int {
@@ -1375,6 +1452,32 @@ class FlickKeyboardView @JvmOverloads constructor(
             if (id > 0 && loadedSoundIds.contains(id)) return id
         }
         return 0
+    }
+
+    private fun pickReadyGameSoundId(vararg ids: Int): Int {
+        for (id in ids) {
+            if (id > 0 && gameLoadedSoundIds.contains(id)) return id
+        }
+        return 0
+    }
+
+    private fun isDndActiveNow(nowMs: Long): Boolean {
+        if (nowMs - lastDndCheckMs > 800L) {
+            val filterMuted = try {
+                (notificationManager?.currentInterruptionFilter
+                    ?: NotificationManager.INTERRUPTION_FILTER_ALL) != NotificationManager.INTERRUPTION_FILTER_ALL
+            } catch (_: Throwable) {
+                false
+            }
+            val zenMuted = try {
+                Settings.Global.getInt(context.contentResolver, "zen_mode", 0) != 0
+            } catch (_: Throwable) {
+                false
+            }
+            cachedDndActive = filterMuted || zenMuted
+            lastDndCheckMs = nowMs
+        }
+        return cachedDndActive
     }
 
     private fun playSystemKeyEffect(role: KeyRole?, vol: Float) {
@@ -1401,20 +1504,16 @@ class FlickKeyboardView @JvmOverloads constructor(
                 cachedRingerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
                 lastRingerCheckMs = nowMs
             }
-            if (!forcePreview && cachedRingerMode != AudioManager.RINGER_MODE_NORMAL) return
+            val dndActive = isDndActiveNow(nowMs)
+            if (!forcePreview) {
+                if (!dndActive && cachedRingerMode != AudioManager.RINGER_MODE_NORMAL) return
+                if (dndActive && !isGameHostApp && cachedRingerMode == AudioManager.RINGER_MODE_VIBRATE) return
+            }
             if (nowMs - lastAudioModeCheckMs > 800L) {
                 cachedAudioMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
                 lastAudioModeCheckMs = nowMs
             }
             val vol = soundVolume.coerceIn(0.2f, 1.0f)
-            val inGameOrVoice = isGameHostApp ||
-                cachedAudioMode == AudioManager.MODE_IN_COMMUNICATION ||
-                cachedAudioMode == AudioManager.MODE_IN_CALL
-            if (!forcePreview && inGameOrVoice) {
-                playSystemKeyEffect(role, vol)
-                return
-            }
-            ensureSoundPool()
             val roleKey = when (role) {
                 KeyRole.BACKSPACE -> "del"
                 KeyRole.ENTER -> "enter"
@@ -1422,6 +1521,27 @@ class FlickKeyboardView @JvmOverloads constructor(
                 else -> "std"
             }
             val profKey = soundProfile.id
+            val useGamePool = dndActive ||
+                isGameHostApp ||
+                cachedAudioMode == AudioManager.MODE_IN_COMMUNICATION ||
+                cachedAudioMode == AudioManager.MODE_IN_CALL
+            if (useGamePool) {
+                ensureGameSoundPool()
+                val gameSampleId = pickReadyGameSoundId(
+                    gameProfileSampleIds["${profKey}_$roleKey"] ?: 0,
+                    gameProfileSampleIds["${profKey}_std"] ?: 0
+                )
+                val gameStreamId = if (gameSampleId > 0) {
+                    gameSoundPool?.play(gameSampleId, vol, vol, 1, 0, 1.0f) ?: 0
+                } else {
+                    0
+                }
+                if (gameStreamId == 0 && !dndActive) {
+                    playSystemKeyEffect(role, vol)
+                }
+                return
+            }
+            ensureSoundPool()
             val sampleId = pickReadySoundId(
                 profileSampleIds["${profKey}_$roleKey"] ?: 0,
                 profileSampleIds["${profKey}_std"] ?: 0
