@@ -371,6 +371,8 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var suppressToolbarResetOnDismiss = false
     private var lastDismissedTabSnapshot: String? = null
     private var lastDismissedEditSnapshot = false
+    private var wasToolbarOpenAtDismiss = false
+    private var reopenToolbarAfterAddWord = false
     private val dismissToolbarCleanupRunnable = Runnable {
         if (!suppressToolbarResetOnDismiss && settingsPopup?.isShowing != true && !isAddSavedWordMode) {
             isSettingsToolbarOpen = false
@@ -571,6 +573,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     private fun beginAddSavedWordMode() {
+        reopenToolbarAfterAddWord = isSettingsToolbarOpen
         isSettingsToolbarOpen = false
         activeSettingsTabId = null
         isSettingsEditMode = false
@@ -598,22 +601,36 @@ class FlickKeyboardView @JvmOverloads constructor(
         if (saved != null) {
             performKeyVibration(kind = 1)
         }
-        isSettingsToolbarOpen = true
+        val keepToolbar = reopenToolbarAfterAddWord
+        reopenToolbarAfterAddWord = false
+        isSettingsToolbarOpen = keepToolbar
         isSettingsEditMode = false
         activeSettingsTabId = "saved"
-        animateSettingsBar(true, immediate = true)
-        showSettingsPopup("saved", editMode = false)
+        if (keepToolbar) {
+            animateSettingsBar(true, immediate = true)
+        } else {
+            rebuildSuggestionRects()
+            invalidate()
+        }
+        showSettingsPopup("saved", editMode = false, openToolbar = keepToolbar)
     }
 
     private fun cancelAddSavedWord() {
         isAddSavedWordMode = false
         addSavedWordDraft.clear()
         addWordActionTouch = 0
-        isSettingsToolbarOpen = true
+        val keepToolbar = reopenToolbarAfterAddWord
+        reopenToolbarAfterAddWord = false
+        isSettingsToolbarOpen = keepToolbar
         isSettingsEditMode = false
         activeSettingsTabId = "saved"
-        animateSettingsBar(true, immediate = true)
-        showSettingsPopup("saved", editMode = false)
+        if (keepToolbar) {
+            animateSettingsBar(true, immediate = true)
+        } else {
+            rebuildSuggestionRects()
+            invalidate()
+        }
+        showSettingsPopup("saved", editMode = false, openToolbar = keepToolbar)
     }
 
     private fun getOrderedSettingsTabs(): List<String> {
@@ -2206,7 +2223,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             return
         }
 
-        if (suggestions.isNotEmpty()) {
+        if (settingsPopup?.isShowing != true && suggestions.isNotEmpty()) {
             sugTextPaint.textSize = suggestionPaint.textSize
             val gap = 4f * density
             val chipPad = 24f * density
@@ -2567,7 +2584,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         canvas.drawRect(0f, topInset, width.toFloat(), topInset + suggestionBarHeightPx, toolbarPaint)
 
         val radiusPx = cornerRadiusPx
-        val isSettingsOpen = isSettingsToolbarOpen || settingsPopup?.isShowing == true
+        val isSettingsOpen = isSettingsToolbarOpen
         val settingsBtnRadius = minOf(radiusPx, 10f * density)
         canvas.drawRoundRect(
             settingsBtnRect,
@@ -2665,7 +2682,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 quickIconPath,
                 quickIconRect
             )
-        } else if (!isSettingsToolbarOpen && animP <= 0.01f && suggestionRects.isNotEmpty() && !sugViewportRect.isEmpty) {
+        } else if (!isSettingsToolbarOpen && settingsPopup?.isShowing != true && animP <= 0.01f && suggestionRects.isNotEmpty() && !sugViewportRect.isEmpty) {
             canvas.save()
             canvas.clipRect(sugViewportRect)
             canvas.translate(-sugScrollX, 0f)
@@ -2822,7 +2839,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
             }
 
-            val morphFromTwoIdle = suggestions.isEmpty()
+            val morphFromTwoIdle = suggestions.isEmpty() || (!isSettingsToolbarOpen && settingsPopup?.isShowing == true)
             if (morphFromTwoIdle) {
                 val emergeAlpha = ((animP - 0.12f) / 0.88f).coerceIn(0f, 1f)
                 val emergeScale = 0.72f + 0.28f * emergeAlpha
@@ -2830,7 +2847,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     targetSettingsTabRects.forEach { (tabId, tRect) ->
                         if (tabId != "clipboard" && tabId != "saved") {
                             val qIdx = quickSettingsTabRects.indexOfFirst { it.first == tabId }
-                            val isAct = isSettingsToolbarOpen && !isSettingsEditMode && tabId == activeSettingsTabId
+                            val isAct = !isSettingsEditMode && tabId == activeSettingsTabId && (isSettingsToolbarOpen || settingsPopup?.isShowing == true)
                             val isPrs = qIdx >= 0 && qIdx == pressedQuickTabIndex
                             drawQuickPill(tabId, tRect, isAct, isPrs, emergeAlpha, emergeScale)
                         }
@@ -2847,7 +2864,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                             idleR.bottom + (tRect.bottom - idleR.bottom) * animP
                         )
                         val qIdx = quickSettingsTabRects.indexOfFirst { it.first == tabId }
-                        val isAct = isSettingsToolbarOpen && !isSettingsEditMode && tabId == activeSettingsTabId
+                        val isAct = !isSettingsEditMode && tabId == activeSettingsTabId && (isSettingsToolbarOpen || settingsPopup?.isShowing == true)
                         val isPrs = qIdx >= 0 && qIdx == pressedQuickTabIndex
                         drawQuickPill(tabId, morphDrawRect, isAct, isPrs, 1f, 1f)
                     }
@@ -3682,16 +3699,16 @@ class FlickKeyboardView @JvmOverloads constructor(
                             settingsPopup?.dismiss()
                             settingsPopup = null
                             suppressToolbarResetOnDismiss = false
-                            isSettingsToolbarOpen = true
                             isSettingsEditMode = false
                             activeSettingsTabId = null
+                            rebuildSuggestionRects()
                             invalidate()
                         } else {
-                            isSettingsToolbarOpen = true
+                            val keepToolbar = isSettingsToolbarOpen
                             isSettingsEditMode = false
                             activeSettingsTabId = tabId
                             rebuildSuggestionRects()
-                            showSettingsPopup(tabId, editMode = false)
+                            showSettingsPopup(tabId, editMode = false, openToolbar = keepToolbar)
                         }
                     } else {
                         if (quickTabWasPopupOpen && settingsPopup?.isShowing != true) {
@@ -3917,13 +3934,15 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
                     val popupShowing = settingsPopup?.isShowing == true
                     val justDismissedByThisTap = (event.eventTime - settingsPopupDismissedAtMs) in -50L..220L
-                    if (isSettingsToolbarOpen || popupShowing || justDismissedByThisTap) {
+                    if (isSettingsToolbarOpen || (justDismissedByThisTap && wasToolbarOpenAtDismiss)) {
                         closeSettingsToolbarAndPopup()
                     } else {
+                        wasToolbarOpenAtDismiss = false
                         isSettingsToolbarOpen = true
-                        activeSettingsTabId = null
+                        activeSettingsTabId = "mode"
                         isSettingsEditMode = false
                         animateSettingsBar(true)
+                        showSettingsPopup("mode", editMode = false, openToolbar = true)
                     }
                     return true
                 }
@@ -3938,7 +3957,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     }
                     return true
                 }
-                if (!isAddSavedWordMode && !isSettingsToolbarOpen && suggestionRects.isNotEmpty() && sugViewportRect.contains(x, y)) {
+                if (!isAddSavedWordMode && !isSettingsToolbarOpen && settingsPopup?.isShowing != true && suggestionRects.isNotEmpty() && sugViewportRect.contains(x, y)) {
                     if (!sugScroller.isFinished) {
                         sugScroller.abortAnimation()
                     }
@@ -3953,7 +3972,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                     invalidate()
                     return true
                 }
-                if (!isAddSavedWordMode && (isSettingsToolbarOpen || suggestions.isEmpty()) && sugViewportRect.contains(x, y)) {
+                if (!isAddSavedWordMode && (isSettingsToolbarOpen || settingsPopup?.isShowing == true || suggestions.isEmpty()) && sugViewportRect.contains(x, y)) {
                     val idx = quickSettingsTabRects.indexOfFirst { it.second.contains(x, y) }
                     val hitEdit = isSettingsToolbarOpen && !settingsEditBtnRect.isEmpty && settingsEditBtnRect.contains(x, y)
                     if (idx >= 0 || hitEdit) {
@@ -4766,7 +4785,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         saveClipboardHistory()
     }
 
-    private fun showSettingsPopup(initialTabId: String? = null, editMode: Boolean = false) {
+    private fun showSettingsPopup(initialTabId: String? = null, editMode: Boolean = false, openToolbar: Boolean = true) {
         forceDismissPreview()
         repeatHandler.removeCallbacks(dismissToolbarCleanupRunnable)
         suppressToolbarResetOnDismiss = true
@@ -4972,10 +4991,15 @@ class FlickKeyboardView @JvmOverloads constructor(
             ?: activeSettingsTabId?.takeIf { it in defaultTabIds }
             ?: "mode"
         val isEditMode = editMode
-        isSettingsToolbarOpen = true
-        isSettingsEditMode = isEditMode
-        activeSettingsTabId = if (isEditMode) null else activeTabId
-        animateSettingsBar(true)
+        isSettingsToolbarOpen = openToolbar
+        isSettingsEditMode = openToolbar && isEditMode
+        activeSettingsTabId = if (openToolbar && isEditMode) null else activeTabId
+        if (openToolbar) {
+            animateSettingsBar(true)
+        } else {
+            rebuildSuggestionRects()
+            invalidate()
+        }
         if (activeTabId == "clipboard" && !isEditMode) {
             val latestClip2 = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                 ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
@@ -5725,6 +5749,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setOnDismissListener {
                 settingsPopupDismissedAtMs = SystemClock.uptimeMillis()
+                wasToolbarOpenAtDismiss = isSettingsToolbarOpen
                 lastDismissedTabSnapshot = activeSettingsTabId
                 lastDismissedEditSnapshot = isSettingsEditMode
                 if (settingsPopup === this) {
@@ -5733,6 +5758,8 @@ class FlickKeyboardView @JvmOverloads constructor(
                 if (!suppressToolbarResetOnDismiss && !isAddSavedWordMode) {
                     repeatHandler.removeCallbacks(dismissToolbarCleanupRunnable)
                     repeatHandler.post(dismissToolbarCleanupRunnable)
+                } else {
+                    rebuildSuggestionRects()
                 }
                 invalidate()
             }
