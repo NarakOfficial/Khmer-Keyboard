@@ -59,6 +59,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 class FlickKeyboardView @JvmOverloads constructor(
@@ -179,6 +180,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     private data class KeyRect(val key: DualFlickKey, val rect: RectF)
     private val keyRects = mutableListOf<KeyRect>()
     private val suggestionRects = mutableListOf<Pair<String, RectF>>()
+    private val quickSettingsTabRects = mutableListOf<Pair<String, RectF>>()
     private val settingsBtnRect = RectF()
 
     // Scrollable suggestion bar state
@@ -192,6 +194,11 @@ class FlickKeyboardView @JvmOverloads constructor(
     private var sugDownX = 0f
     private var sugTouchLastX = 0f
     private var pressedSuggestionIndex = -1
+    private var pressedQuickTabIndex = -1
+    private var quickTabTouchTracking = false
+    private var quickTabDownX = 0f
+    private var quickTabDownY = 0f
+    private var activeSettingsTabId: String = "mode"
 
     // Scrollable emoji panel state
     private val emojiViewportRect = RectF()
@@ -326,6 +333,13 @@ class FlickKeyboardView @JvmOverloads constructor(
         holdPreviewUntilMs = 0L
         previewPopup?.dismiss()
     }
+    private var spaceSavedBadgeText: String? = null
+    private var spaceSavedBadgeUntilMs: Long = 0L
+    private val clearSavedBadgeRunnable = Runnable {
+        spaceSavedBadgeText = null
+        spaceSavedBadgeUntilMs = 0L
+        invalidate()
+    }
     private var pressAnimProgress = 0f
     private var pressAnimator: ValueAnimator? = null
     private var lastReleasedKey: KeyRect? = null
@@ -357,7 +371,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             key == "keyboard_theme" ||
             key == "custom_bg_key_alpha" ||
             key == "custom_bg_updated_at" ||
-            key == "app_language"
+            key == "app_language" ||
+            key == "settings_tab_order_v3"
         ) {
             post {
                 val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
@@ -365,6 +380,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 loadAppLanguagePref()
                 loadTextColorPrefs(nextTheme)
                 setTheme(nextTheme)
+                rebuildSuggestionRects()
                 reloadCustomBackgroundIfNeeded()
                 invalidate()
             }
@@ -447,6 +463,189 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val shiftArrowPath = Path()
     private val gearPath = Path()
     private val enterIconPath = Path()
+    private val quickTabTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.LEFT
+    }
+    private val oneUiPillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val quickIconPath = Path()
+    private val quickIconRect = RectF()
+    private val quickIconStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val quickIconFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+
+    private fun getOrderedSettingsTabs(): List<String> {
+        val defaultTabIds = listOf("clipboard", "saved", "sound", "size", "mode")
+        val prefs = context.getSharedPreferences("khmer_easy_prefs", Context.MODE_PRIVATE)
+        return prefs.getString("settings_tab_order_v3", null)
+            ?.split(",")
+            ?.filter { it in defaultTabIds }
+            ?.toMutableList()
+            ?.takeIf { it.size == defaultTabIds.size }
+            ?: defaultTabIds
+    }
+
+    private fun settingsTabLabel(id: String): String = when (id) {
+        "clipboard" -> if (isEnglishAppLang) "Clip" else "ក្តារតម្បៀត"
+        "saved" -> if (isEnglishAppLang) "Saved" else "រក្សាទុក"
+        "sound" -> if (isEnglishAppLang) "Sound" else "សំឡេង"
+        "size" -> if (isEnglishAppLang) "Size" else "ទំហំ"
+        else -> if (isEnglishAppLang) "Mode" else "ទម្រង់"
+    }
+
+    private fun drawOneUiVectorIconOnCanvas(
+        canvas: Canvas,
+        iconType: String,
+        left: Float,
+        top: Float,
+        size: Float,
+        tintColor: Int,
+        strokePaint: Paint,
+        fillPaint: Paint,
+        path: Path,
+        rect: RectF
+    ) {
+        if (size <= 1f) return
+        val s = size / 24f
+        strokePaint.color = tintColor
+        fillPaint.color = tintColor
+        strokePaint.strokeWidth = (1.85f * s).coerceAtLeast(1.25f * density)
+
+        fun px(x: Float) = left + x * s
+        fun py(y: Float) = top + y * s
+
+        when (iconType) {
+            "clipboard" -> {
+                rect.set(px(5f), py(5.5f), px(19f), py(20.5f))
+                canvas.drawRoundRect(rect, 2.5f * s, 2.5f * s, strokePaint)
+                rect.set(px(8.5f), py(3.2f), px(15.5f), py(6.8f))
+                canvas.drawRoundRect(rect, 1.5f * s, 1.5f * s, strokePaint)
+                canvas.drawLine(px(8.5f), py(11f), px(15.5f), py(11f), strokePaint)
+                canvas.drawLine(px(8.5f), py(15f), px(13.5f), py(15f), strokePaint)
+            }
+            "saved" -> {
+                path.reset()
+                path.moveTo(px(6f), py(5.5f))
+                path.quadTo(px(6f), py(3.8f), px(7.8f), py(3.8f))
+                path.lineTo(px(16.2f), py(3.8f))
+                path.quadTo(px(18f), py(3.8f), px(18f), py(5.5f))
+                path.lineTo(px(18f), py(20f))
+                path.lineTo(px(12f), py(15.8f))
+                path.lineTo(px(6f), py(20f))
+                path.close()
+                canvas.drawPath(path, strokePaint)
+            }
+            "sound" -> {
+                path.reset()
+                path.moveTo(px(4.5f), py(9.5f))
+                path.lineTo(px(8.2f), py(9.5f))
+                path.lineTo(px(12.8f), py(5.5f))
+                path.lineTo(px(12.8f), py(18.5f))
+                path.lineTo(px(8.2f), py(14.5f))
+                path.lineTo(px(4.5f), py(14.5f))
+                path.close()
+                canvas.drawPath(path, strokePaint)
+                rect.set(px(13.2f), py(8.5f), px(17.4f), py(15.5f))
+                canvas.drawArc(rect, -48f, 96f, false, strokePaint)
+                rect.set(px(14.2f), py(5.8f), px(20.6f), py(18.2f))
+                canvas.drawArc(rect, -52f, 104f, false, strokePaint)
+            }
+            "size" -> {
+                rect.set(px(3.5f), py(4.5f), px(20.5f), py(19.5f))
+                canvas.drawRoundRect(rect, 2.8f * s, 2.8f * s, strokePaint)
+                path.reset()
+                path.moveTo(px(13.5f), py(8f))
+                path.lineTo(px(17f), py(8f))
+                path.lineTo(px(17f), py(11.5f))
+                path.moveTo(px(17f), py(8f))
+                path.lineTo(px(13f), py(12f))
+                path.moveTo(px(10.5f), py(16f))
+                path.lineTo(px(7f), py(16f))
+                path.lineTo(px(7f), py(12.5f))
+                path.moveTo(px(7f), py(16f))
+                path.lineTo(px(11f), py(12f))
+                canvas.drawPath(path, strokePaint)
+            }
+            "mode", "standard_kb" -> {
+                rect.set(px(3f), py(5.5f), px(21f), py(18.5f))
+                canvas.drawRoundRect(rect, 3.2f * s, 3.2f * s, strokePaint)
+                canvas.drawCircle(px(7f), py(9.5f), 1.0f * s, fillPaint)
+                canvas.drawCircle(px(10.3f), py(9.5f), 1.0f * s, fillPaint)
+                canvas.drawCircle(px(13.7f), py(9.5f), 1.0f * s, fillPaint)
+                canvas.drawCircle(px(17f), py(9.5f), 1.0f * s, fillPaint)
+                canvas.drawLine(px(7.5f), py(14.8f), px(16.5f), py(14.8f), strokePaint)
+            }
+            "gesture_kb" -> {
+                rect.set(px(3f), py(5.5f), px(21f), py(18.5f))
+                canvas.drawRoundRect(rect, 3.2f * s, 3.2f * s, strokePaint)
+                path.reset()
+                path.moveTo(px(7f), py(14.5f))
+                path.quadTo(px(11f), py(8.5f), px(14.5f), py(12.5f))
+                path.quadTo(px(16f), py(14.5f), px(17.5f), py(9.5f))
+                canvas.drawPath(path, strokePaint)
+                canvas.drawCircle(px(17.5f), py(9.5f), 1.3f * s, fillPaint)
+            }
+            "floating_kb" -> {
+                rect.set(px(3f), py(3.8f), px(21f), py(20.2f))
+                canvas.drawRoundRect(rect, 3.2f * s, 3.2f * s, strokePaint)
+                rect.set(px(6.5f), py(8.5f), px(17.5f), py(15.5f))
+                canvas.drawRoundRect(rect, 2f * s, 2f * s, strokePaint)
+                canvas.drawLine(px(9.5f), py(17.8f), px(14.5f), py(17.8f), strokePaint)
+            }
+            "edit" -> {
+                path.reset()
+                path.moveTo(px(15.2f), py(4.5f))
+                path.lineTo(px(19.5f), py(8.8f))
+                path.lineTo(px(9f), py(19.3f))
+                path.lineTo(px(4.5f), py(19.5f))
+                path.lineTo(px(4.7f), py(15f))
+                path.close()
+                canvas.drawPath(path, strokePaint)
+            }
+            "vibration" -> {
+                rect.set(px(7.5f), py(4.2f), px(16.5f), py(19.8f))
+                canvas.drawRoundRect(rect, 2.4f * s, 2.4f * s, strokePaint)
+                path.reset()
+                path.moveTo(px(4.5f), py(8f))
+                path.lineTo(px(3f), py(10f))
+                path.lineTo(px(4.5f), py(12f))
+                path.lineTo(px(3f), py(14f))
+                path.lineTo(px(4.5f), py(16f))
+                path.moveTo(px(19.5f), py(8f))
+                path.lineTo(px(21f), py(10f))
+                path.lineTo(px(19.5f), py(12f))
+                path.lineTo(px(21f), py(14f))
+                path.lineTo(px(19.5f), py(16f))
+                canvas.drawPath(path, strokePaint)
+            }
+            "reset" -> {
+                rect.set(px(4.5f), py(4.5f), px(19.5f), py(19.5f))
+                canvas.drawArc(rect, -45f, 275f, false, strokePaint)
+                path.reset()
+                path.moveTo(px(5.2f), py(5.5f))
+                path.lineTo(px(4.8f), py(9.8f))
+                path.lineTo(px(9.1f), py(9.4f))
+                canvas.drawPath(path, strokePaint)
+            }
+            "check" -> {
+                path.reset()
+                path.moveTo(px(5f), py(12.5f))
+                path.lineTo(px(9.8f), py(17.2f))
+                path.lineTo(px(19f), py(7f))
+                canvas.drawPath(path, strokePaint)
+            }
+            "delete_circle" -> {
+                canvas.drawCircle(px(12f), py(12f), 9.4f * s, fillPaint)
+                strokePaint.color = Color.WHITE
+                strokePaint.strokeWidth = (2.35f * s).coerceAtLeast(1.6f * density)
+                canvas.drawLine(px(7.6f), py(12f), px(16.4f), py(12f), strokePaint)
+            }
+        }
+    }
 
     private fun isEnglishEffective(): Boolean =
         mode == KeyboardMode.ENGLISH ||
@@ -1019,7 +1218,7 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     fun setSoundVolume(volume: Float) {
-        soundVolume = volume.coerceIn(0.2f, 1.0f)
+        soundVolume = volume.coerceIn(0.05f, 1.0f)
     }
 
     fun setVibrationEnabled(enabled: Boolean) {
@@ -1028,25 +1227,25 @@ class FlickKeyboardView @JvmOverloads constructor(
     }
 
     fun setVibrationStrength(strength: Float) {
-        vibrationStrength = strength.coerceIn(0.15f, 1.0f)
+        vibrationStrength = strength.coerceIn(0.05f, 1.0f)
     }
 
     private fun performKeyVibration(kind: Int = 0, forcePreview: Boolean = false) {
         if (!forcePreview && !vibrationEnabled) return
-        val strength = vibrationStrength.coerceIn(0.15f, 1.0f)
+        val strength = vibrationStrength.coerceIn(0.05f, 1.0f)
         val vib = cachedVibrator
         if (vib != null && vib.hasVibrator()) {
             try {
                 val durMs = when (kind) {
-                    2 -> (10L + (strength * 26f).toLong()).coerceIn(10L, 40L)
-                    1 -> (4L + (strength * 12f).toLong()).coerceIn(4L, 18L)
-                    else -> (5L + (strength * 20f).toLong()).coerceIn(5L, 28L)
+                    2 -> (4L + (strength * 34f).toLong()).coerceIn(4L, 40L)
+                    1 -> (2L + (strength * 14f).toLong()).coerceIn(2L, 18L)
+                    else -> (2L + (strength * 24f).toLong()).coerceIn(2L, 28L)
                 }
                 if (vib.hasAmplitudeControl()) {
                     val amp = when (kind) {
-                        2 -> (55 + (strength * 200f).toInt()).coerceIn(30, 255)
-                        1 -> (30 + (strength * 180f).toInt()).coerceIn(25, 225)
-                        else -> (35 + (strength * 220f).toInt()).coerceIn(30, 255)
+                        2 -> (14 + (strength * 240f).toInt()).coerceIn(14, 255)
+                        1 -> (10 + (strength * 210f).toInt()).coerceIn(10, 225)
+                        else -> (12 + (strength * 242f).toInt()).coerceIn(12, 255)
                     }
                     vib.vibrate(VibrationEffect.createOneShot(durMs, amp))
                 } else {
@@ -1487,7 +1686,7 @@ class FlickKeyboardView @JvmOverloads constructor(
             KeyRole.SPACE_CENTER -> AudioManager.FX_KEYPRESS_SPACEBAR
             else -> AudioManager.FX_KEYPRESS_STANDARD
         }
-        val scaledVol = (vol * 0.92f).coerceIn(0.28f, 1.0f)
+        val scaledVol = (vol * 0.92f).coerceIn(0.04f, 1.0f)
         try {
             audioManager?.playSoundEffect(fx, scaledVol)
         } catch (_: Throwable) {
@@ -1513,7 +1712,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                 cachedAudioMode = audioManager?.mode ?: AudioManager.MODE_NORMAL
                 lastAudioModeCheckMs = nowMs
             }
-            val vol = soundVolume.coerceIn(0.2f, 1.0f)
+            val vol = soundVolume.coerceIn(0.05f, 1.0f)
             val roleKey = when (role) {
                 KeyRole.BACKSPACE -> "del"
                 KeyRole.ENTER -> "enter"
@@ -1767,6 +1966,7 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     private fun rebuildSuggestionRects() {
         suggestionRects.clear()
+        quickSettingsTabRects.clear()
         sugViewportRect.setEmpty()
         if (width <= 0 || height <= 0) {
             sugMaxScrollX = 0f
@@ -1821,6 +2021,18 @@ class FlickKeyboardView @JvmOverloads constructor(
         } else {
             sugMaxScrollX = 0f
             sugScrollX = 0f
+            val tabs = getOrderedSettingsTabs()
+            val gap = if (isFloatingMode) 2.5f * density else 3.5f * density
+            val totalGap = gap * (tabs.size - 1).coerceAtLeast(0)
+            val pillW = ((sugUsableW - totalGap) / tabs.size.coerceAtLeast(1)).coerceAtLeast(1f)
+            val pillTop = topInset + 3.5f * density
+            val pillBot = topInset + suggestionBarHeightPx - 3.5f * density
+            var curX = sugStart
+            tabs.forEachIndexed { idx, tabId ->
+                val rightX = if (idx == tabs.lastIndex) contentRight else curX + pillW
+                quickSettingsTabRects.add(tabId to RectF(curX, pillTop, rightX, pillBot))
+                curX = rightX + gap
+            }
         }
     }
 
@@ -2195,6 +2407,58 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
             }
             canvas.restore()
+        } else if (quickSettingsTabRects.isNotEmpty() && !sugViewportRect.isEmpty) {
+            canvas.save()
+            canvas.clipRect(sugViewportRect)
+            val pillRadius = minOf(radiusPx, 11f * density)
+            val iconSize = if (isFloatingMode) 11f * density else 12.5f * density
+            val gapBetween = if (isFloatingMode) 2.5f * density else 3.5f * density
+            quickTabTextPaint.textSize = if (isFloatingMode) 8.3f * density else 9.6f * density
+            val padInner = 4f * density
+            quickSettingsTabRects.forEachIndexed { idx, (tabId, rect) ->
+                val isActiveTab = isSettingsOpen && tabId == activeSettingsTabId
+                val isPressedTab = idx == pressedQuickTabIndex
+                if (isActiveTab) {
+                    oneUiPillPaint.color = Color.parseColor("#387AFF")
+                    canvas.drawRoundRect(rect, pillRadius, pillRadius, oneUiPillPaint)
+                } else {
+                    val fill = if (isPressedTab) keyPressedPaint else actionKeyPaint
+                    canvas.drawRoundRect(rect, pillRadius, pillRadius, fill)
+                    if (isCustomTheme) {
+                        canvas.drawRoundRect(rect, pillRadius, pillRadius, customKeyBorderPaint)
+                    }
+                }
+                val fgColor = if (isActiveTab) Color.WHITE else suggestionPaint.color
+                quickTabTextPaint.color = fgColor
+                val maxLabelW = (rect.width() - iconSize - gapBetween - padInner * 2f).coerceAtLeast(1f)
+                val rawLabel = settingsTabLabel(tabId)
+                val shownLabel = TextUtils.ellipsize(
+                    rawLabel,
+                    quickTabTextPaint,
+                    maxLabelW,
+                    TextUtils.TruncateAt.END
+                ).toString()
+                val textW = quickTabTextPaint.measureText(shownLabel)
+                val contentW = (iconSize + gapBetween + textW).coerceAtMost(rect.width() - padInner * 1.5f)
+                val startX = rect.centerX() - contentW * 0.5f
+                val iconTop = rect.centerY() - iconSize * 0.5f
+                drawOneUiVectorIconOnCanvas(
+                    canvas,
+                    tabId,
+                    startX,
+                    iconTop,
+                    iconSize,
+                    fgColor,
+                    quickIconStrokePaint,
+                    quickIconFillPaint,
+                    quickIconPath,
+                    quickIconRect
+                )
+                val textX = startX + iconSize + gapBetween
+                val textY = rect.centerY() - (quickTabTextPaint.descent() + quickTabTextPaint.ascent()) / 2f
+                canvas.drawText(shownLabel, textX, textY, quickTabTextPaint)
+            }
+            canvas.restore()
         }
 
         if (mode == KeyboardMode.EMOJI && !emojiViewportRect.isEmpty) {
@@ -2385,13 +2649,23 @@ class FlickKeyboardView @JvmOverloads constructor(
                     canvas.drawText(kr.key.bottom, kr.rect.centerX(), botY, bottomCharPaint)
                 }
             } else if (kr.key.role == KeyRole.SPACE_CENTER) {
+                val savedBadge = spaceSavedBadgeText
+                val showSavedBadge = !savedBadge.isNullOrEmpty() && SystemClock.uptimeMillis() < spaceSavedBadgeUntilMs
                 if (spaceCursorMode) {
                     val y = kr.rect.centerY() - (enterTextPaint.descent() + enterTextPaint.ascent()) / 2f
                     val cursorLabel = if (isEnglishAppLang) "◀   Cursor   ▶" else "◀   ទស្សន៍ទ្រនិច   ▶"
                     canvas.drawText(cursorLabel, kr.rect.centerX(), y, enterTextPaint)
+                } else if (showSavedBadge && savedBadge != null) {
+                    val savedSize = topCharPaint.textSize
+                    val savedColor = topCharPaint.color
+                    topCharPaint.textSize = savedSize * 0.78f
+                    topCharPaint.color = accentPrimaryColor
+                    val sy = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
+                    canvas.drawText("✓ $savedBadge", kr.rect.centerX(), sy, topCharPaint)
+                    topCharPaint.color = savedColor
+                    topCharPaint.textSize = savedSize
                 } else if (isStandardStyle) {
                     val spaceLabel = if (isEnglishEffective()) "English (US)" else "ខ្មែរយូនីកូដ"
-                    val y = kr.rect.centerY() - (topCharPaint.descent() + topCharPaint.ascent()) / 2f
                     val savedSize = topCharPaint.textSize
                     val savedAlpha = topCharPaint.alpha
                     topCharPaint.textSize = savedSize * 0.76f
@@ -2467,6 +2741,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         spaceCursorAccDx = 0f
         twoFingerTrackActive = false
         floatingBarDragTracking = false
+        quickTabTouchTracking = false
+        pressedQuickTabIndex = -1
         sugTouchTracking = false
         sugIsDragging = false
         pressedSuggestionIndex = -1
@@ -2762,11 +3038,11 @@ class FlickKeyboardView @JvmOverloads constructor(
                             val savedWord = listener?.onDoubleSpaceSaveWord()
                             if (savedWord != null) {
                                 performKeyVibration(kind = 1)
-                                holdPreviewUntilMs = now + 850L
-                                val label = if (isEnglishAppLang) "Saved: $savedWord" else "បានរក្សាទុក៖ $savedWord"
-                                showPreview(ps.keyRect, label, isAccent = true)
-                                repeatHandler.removeCallbacks(idleDismissPreviewRunnable)
-                                repeatHandler.postDelayed(idleDismissPreviewRunnable, 850L)
+                                spaceSavedBadgeText = savedWord
+                                spaceSavedBadgeUntilMs = now + 380L
+                                repeatHandler.removeCallbacks(clearSavedBadgeRunnable)
+                                repeatHandler.postDelayed(clearSavedBadgeRunnable, 400L)
+                                invalidate()
                             } else {
                                 listener?.onCommitText(" ")
                             }
@@ -2878,6 +3154,63 @@ class FlickKeyboardView @JvmOverloads constructor(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     floatingBarDragTracking = false
                     listener?.onFloatingBarDragEnd()
+                    return true
+                }
+                else -> return true
+            }
+        }
+        if (quickTabTouchTracking) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    val movedDist = abs(event.x - quickTabDownX) + abs(event.y - quickTabDownY)
+                    if (isFloatingMode && movedDist > touchSlop) {
+                        quickTabTouchTracking = false
+                        pressedQuickTabIndex = -1
+                        floatingBarDragTracking = true
+                        listener?.onFloatingBarDragStart(event.rawX, event.rawY)
+                        invalidate()
+                        return true
+                    }
+                    val idx = quickSettingsTabRects.indexOfFirst { it.second.contains(event.x, event.y) }
+                    if (idx != pressedQuickTabIndex) {
+                        pressedQuickTabIndex = idx
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val releasedIdx = quickSettingsTabRects.indexOfFirst { it.second.contains(event.x, event.y) }
+                    val targetIdx = if (pressedQuickTabIndex >= 0 && pressedQuickTabIndex == releasedIdx) {
+                        pressedQuickTabIndex
+                    } else {
+                        -1
+                    }
+                    quickTabTouchTracking = false
+                    pressedQuickTabIndex = -1
+                    if (targetIdx in quickSettingsTabRects.indices) {
+                        val tabId = quickSettingsTabRects[targetIdx].first
+                        triggerKeyFeedback(null)
+                        val popupShowing = settingsPopup?.isShowing == true
+                        val justDismissedByThisTap = (event.eventTime - settingsPopupDismissedAtMs) in -50L..220L
+                        if (popupShowing && activeSettingsTabId == tabId) {
+                            settingsPopup?.dismiss()
+                            settingsPopup = null
+                            invalidate()
+                        } else if (justDismissedByThisTap) {
+                            settingsPopup = null
+                            invalidate()
+                        } else {
+                            showSettingsPopup(tabId)
+                        }
+                    } else {
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    quickTabTouchTracking = false
+                    pressedQuickTabIndex = -1
+                    invalidate()
                     return true
                 }
                 else -> return true
@@ -3109,6 +3442,17 @@ class FlickKeyboardView @JvmOverloads constructor(
                     pressedSuggestionIndex = suggestionRects.indexOfFirst { worldX >= it.second.left && worldX <= it.second.right }
                     invalidate()
                     return true
+                }
+                if (suggestionRects.isEmpty() && quickSettingsTabRects.isNotEmpty() && sugViewportRect.contains(x, y)) {
+                    val idx = quickSettingsTabRects.indexOfFirst { it.second.contains(x, y) }
+                    if (idx >= 0) {
+                        quickTabTouchTracking = true
+                        quickTabDownX = x
+                        quickTabDownY = y
+                        pressedQuickTabIndex = idx
+                        invalidate()
+                        return true
+                    }
                 }
                 if (isFloatingMode && y < paddingTop + suggestionBarHeightPx) {
                     floatingBarDragTracking = true
@@ -3897,7 +4241,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         saveClipboardHistory()
     }
 
-    private fun showSettingsPopup() {
+    private fun showSettingsPopup(initialTabId: String? = null) {
         forceDismissPreview()
         settingsPopup?.dismiss()
         loadClipboardHistory()
@@ -3921,6 +4265,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             prefs.edit()
                 .putString("settings_tab_order_v3", tabOrder.joinToString(","))
                 .apply()
+            rebuildSuggestionRects()
+            invalidate()
         }
 
         val isEn = isEnglishAppLang
@@ -4000,133 +4346,18 @@ class FlickKeyboardView @JvmOverloads constructor(
                 if (size <= 1f) return
                 val left = (width - size) * 0.5f
                 val top = (height - size) * 0.5f
-                val s = size / 24f
-                strokePaint.strokeWidth = (1.85f * s).coerceAtLeast(1.3f * density)
-
-                fun px(x: Float) = left + x * s
-                fun py(y: Float) = top + y * s
-
-                when (iconType) {
-                    "clipboard" -> {
-                        iconRect.set(px(5f), py(5.5f), px(19f), py(20.5f))
-                        canvas.drawRoundRect(iconRect, 2.5f * s, 2.5f * s, strokePaint)
-                        iconRect.set(px(8.5f), py(3.2f), px(15.5f), py(6.8f))
-                        canvas.drawRoundRect(iconRect, 1.5f * s, 1.5f * s, strokePaint)
-                        canvas.drawLine(px(8.5f), py(11f), px(15.5f), py(11f), strokePaint)
-                        canvas.drawLine(px(8.5f), py(15f), px(13.5f), py(15f), strokePaint)
-                    }
-                    "saved" -> {
-                        iconPath.reset()
-                        iconPath.moveTo(px(6f), py(5.5f))
-                        iconPath.quadTo(px(6f), py(3.8f), px(7.8f), py(3.8f))
-                        iconPath.lineTo(px(16.2f), py(3.8f))
-                        iconPath.quadTo(px(18f), py(3.8f), px(18f), py(5.5f))
-                        iconPath.lineTo(px(18f), py(20f))
-                        iconPath.lineTo(px(12f), py(15.8f))
-                        iconPath.lineTo(px(6f), py(20f))
-                        iconPath.close()
-                        canvas.drawPath(iconPath, strokePaint)
-                    }
-                    "sound" -> {
-                        iconPath.reset()
-                        iconPath.moveTo(px(4.5f), py(9.5f))
-                        iconPath.lineTo(px(8.2f), py(9.5f))
-                        iconPath.lineTo(px(12.8f), py(5.5f))
-                        iconPath.lineTo(px(12.8f), py(18.5f))
-                        iconPath.lineTo(px(8.2f), py(14.5f))
-                        iconPath.lineTo(px(4.5f), py(14.5f))
-                        iconPath.close()
-                        canvas.drawPath(iconPath, strokePaint)
-                        iconRect.set(px(13.2f), py(8.5f), px(17.4f), py(15.5f))
-                        canvas.drawArc(iconRect, -48f, 96f, false, strokePaint)
-                        iconRect.set(px(14.2f), py(5.8f), px(20.6f), py(18.2f))
-                        canvas.drawArc(iconRect, -52f, 104f, false, strokePaint)
-                    }
-                    "size" -> {
-                        iconRect.set(px(3.5f), py(4.5f), px(20.5f), py(19.5f))
-                        canvas.drawRoundRect(iconRect, 2.8f * s, 2.8f * s, strokePaint)
-                        iconPath.reset()
-                        iconPath.moveTo(px(13.5f), py(8f))
-                        iconPath.lineTo(px(17f), py(8f))
-                        iconPath.lineTo(px(17f), py(11.5f))
-                        iconPath.moveTo(px(17f), py(8f))
-                        iconPath.lineTo(px(13f), py(12f))
-                        iconPath.moveTo(px(10.5f), py(16f))
-                        iconPath.lineTo(px(7f), py(16f))
-                        iconPath.lineTo(px(7f), py(12.5f))
-                        iconPath.moveTo(px(7f), py(16f))
-                        iconPath.lineTo(px(11f), py(12f))
-                        canvas.drawPath(iconPath, strokePaint)
-                    }
-                    "mode", "standard_kb" -> {
-                        iconRect.set(px(3f), py(5.5f), px(21f), py(18.5f))
-                        canvas.drawRoundRect(iconRect, 3.2f * s, 3.2f * s, strokePaint)
-                        canvas.drawCircle(px(7f), py(9.5f), 1.0f * s, fillPaint)
-                        canvas.drawCircle(px(10.3f), py(9.5f), 1.0f * s, fillPaint)
-                        canvas.drawCircle(px(13.7f), py(9.5f), 1.0f * s, fillPaint)
-                        canvas.drawCircle(px(17f), py(9.5f), 1.0f * s, fillPaint)
-                        canvas.drawLine(px(7.5f), py(14.8f), px(16.5f), py(14.8f), strokePaint)
-                    }
-                    "gesture_kb" -> {
-                        iconRect.set(px(3f), py(5.5f), px(21f), py(18.5f))
-                        canvas.drawRoundRect(iconRect, 3.2f * s, 3.2f * s, strokePaint)
-                        iconPath.reset()
-                        iconPath.moveTo(px(7f), py(14.5f))
-                        iconPath.quadTo(px(11f), py(8.5f), px(14.5f), py(12.5f))
-                        iconPath.quadTo(px(16f), py(14.5f), px(17.5f), py(9.5f))
-                        canvas.drawPath(iconPath, strokePaint)
-                        canvas.drawCircle(px(17.5f), py(9.5f), 1.3f * s, fillPaint)
-                    }
-                    "floating_kb" -> {
-                        iconRect.set(px(3f), py(3.8f), px(21f), py(20.2f))
-                        canvas.drawRoundRect(iconRect, 3.2f * s, 3.2f * s, strokePaint)
-                        iconRect.set(px(6.5f), py(8.5f), px(17.5f), py(15.5f))
-                        canvas.drawRoundRect(iconRect, 2f * s, 2f * s, strokePaint)
-                        canvas.drawLine(px(9.5f), py(17.8f), px(14.5f), py(17.8f), strokePaint)
-                    }
-                    "edit" -> {
-                        iconPath.reset()
-                        iconPath.moveTo(px(15.2f), py(4.5f))
-                        iconPath.lineTo(px(19.5f), py(8.8f))
-                        iconPath.lineTo(px(9f), py(19.3f))
-                        iconPath.lineTo(px(4.5f), py(19.5f))
-                        iconPath.lineTo(px(4.7f), py(15f))
-                        iconPath.close()
-                        canvas.drawPath(iconPath, strokePaint)
-                    }
-                    "vibration" -> {
-                        iconRect.set(px(7.5f), py(4.2f), px(16.5f), py(19.8f))
-                        canvas.drawRoundRect(iconRect, 2.4f * s, 2.4f * s, strokePaint)
-                        iconPath.reset()
-                        iconPath.moveTo(px(4.5f), py(8f))
-                        iconPath.lineTo(px(3f), py(10f))
-                        iconPath.lineTo(px(4.5f), py(12f))
-                        iconPath.lineTo(px(3f), py(14f))
-                        iconPath.lineTo(px(4.5f), py(16f))
-                        iconPath.moveTo(px(19.5f), py(8f))
-                        iconPath.lineTo(px(21f), py(10f))
-                        iconPath.lineTo(px(19.5f), py(12f))
-                        iconPath.lineTo(px(21f), py(14f))
-                        iconPath.lineTo(px(19.5f), py(16f))
-                        canvas.drawPath(iconPath, strokePaint)
-                    }
-                    "reset" -> {
-                        iconRect.set(px(4.5f), py(4.5f), px(19.5f), py(19.5f))
-                        canvas.drawArc(iconRect, -45f, 275f, false, strokePaint)
-                        iconPath.reset()
-                        iconPath.moveTo(px(5.2f), py(5.5f))
-                        iconPath.lineTo(px(4.8f), py(9.8f))
-                        iconPath.lineTo(px(9.1f), py(9.4f))
-                        canvas.drawPath(iconPath, strokePaint)
-                    }
-                    "check" -> {
-                        iconPath.reset()
-                        iconPath.moveTo(px(5f), py(12.5f))
-                        iconPath.lineTo(px(9.8f), py(17.2f))
-                        iconPath.lineTo(px(19f), py(7f))
-                        canvas.drawPath(iconPath, strokePaint)
-                    }
-                }
+                drawOneUiVectorIconOnCanvas(
+                    canvas,
+                    iconType,
+                    left,
+                    top,
+                    size,
+                    tint,
+                    strokePaint,
+                    fillPaint,
+                    iconPath,
+                    iconRect
+                )
             }
         }
 
@@ -4208,7 +4439,8 @@ class FlickKeyboardView @JvmOverloads constructor(
             elevation = 14f * density
         }
 
-        var activeTabId: String = "mode"
+        var activeTabId: String = initialTabId?.takeIf { it in defaultTabIds } ?: activeSettingsTabId
+        activeSettingsTabId = activeTabId
         var isEditMode = false
 
         val topBar = LinearLayout(context).apply {
@@ -4395,6 +4627,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         if (!isEditMode && activeTabId == tabId) return@setOnClickListener
                         isEditMode = false
                         activeTabId = tabId
+                        activeSettingsTabId = tabId
                         if (activeTabId == "clipboard") {
                             val latestClip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                                 ?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
@@ -4404,6 +4637,7 @@ class FlickKeyboardView @JvmOverloads constructor(
                         }
                         renderAll()
                         animateBodyEntrance()
+                        invalidate()
                     }
                 }
                 val iconPx = ((if (isFloatingMode) 11f else 12.5f) * density).toInt()
@@ -4561,11 +4795,17 @@ class FlickKeyboardView @JvmOverloads constructor(
                                     settingsPopup?.dismiss()
                                 }
                             })
-                            row.addView(TextView(context).apply {
-                                text = if (isEn) "Delete" else "លុប"
-                                textSize = 11.5f
-                                setTextColor(Color.parseColor("#DC2626"))
-                                setPadding((10 * density).toInt(), (4 * density).toInt(), (2 * density).toInt(), (4 * density).toInt())
+                            row.addView(LinearLayout(context).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER
+                                layoutParams = LinearLayout.LayoutParams(
+                                    (32 * density).toInt(),
+                                    (28 * density).toInt()
+                                ).apply { marginStart = (6 * density).toInt() }
+                                addView(OneUiVectorIconView(context, "delete_circle", Color.parseColor("#EF4444")).apply {
+                                    val px = (19 * density).toInt()
+                                    layoutParams = LinearLayout.LayoutParams(px, px)
+                                })
                                 setOnClickListener {
                                     clipboardHistory.remove(clip)
                                     saveClipboardHistory()
@@ -4635,11 +4875,17 @@ class FlickKeyboardView @JvmOverloads constructor(
                                 textSize = 14f
                                 setTextColor(textMain)
                             })
-                            row.addView(TextView(context).apply {
-                                text = if (isEn) "Delete" else "លុប"
-                                textSize = 12.5f
-                                setTextColor(Color.parseColor("#DC2626"))
-                                setPadding((10 * density).toInt(), 0, 0, 0)
+                            row.addView(LinearLayout(context).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER
+                                layoutParams = LinearLayout.LayoutParams(
+                                    (32 * density).toInt(),
+                                    (28 * density).toInt()
+                                ).apply { marginStart = (6 * density).toInt() }
+                                addView(OneUiVectorIconView(context, "delete_circle", Color.parseColor("#EF4444")).apply {
+                                    val px = (19 * density).toInt()
+                                    layoutParams = LinearLayout.LayoutParams(px, px)
+                                })
                                 setOnClickListener {
                                     listener?.onDeleteSavedWord(w)
                                     renderAll()
@@ -4775,26 +5021,26 @@ class FlickKeyboardView @JvmOverloads constructor(
 
                     addSliderControl(
                         if (isEn) "Key Volume" else "កម្រិតសំឡេង",
-                        "${(soundVolume * 100).toInt()}%",
-                        80,
-                        ((soundVolume - 0.2f) * 100f).toInt(),
+                        "${(soundVolume * 100f).roundToInt()}%",
+                        95,
+                        ((soundVolume - 0.05f) * 100f).roundToInt(),
                         onStopTracking = { triggerKeyFeedback(KeyRole.CHARACTER, forcePreview = true) }
                     ) { p, labelTv ->
-                        val nextVol = (0.2f + p / 100f).coerceIn(0.2f, 1.0f)
-                        labelTv.text = "${(nextVol * 100).toInt()}%"
+                        val nextVol = (0.05f + p / 100f).coerceIn(0.05f, 1.0f)
+                        labelTv.text = "${(nextVol * 100f).roundToInt()}%"
                         setSoundVolume(nextVol)
                         listener?.onSoundVolumeChanged(nextVol)
                     }
 
                     addSliderControl(
                         if (isEn) "Vibration Strength" else "កម្លាំងញ័រ",
-                        "${(vibrationStrength * 100).toInt()}%",
-                        85,
-                        ((vibrationStrength - 0.15f) * 100f).toInt(),
+                        "${(vibrationStrength * 100f).roundToInt()}%",
+                        95,
+                        ((vibrationStrength - 0.05f) * 100f).roundToInt(),
                         onStopTracking = { performKeyVibration(kind = 0, forcePreview = true) }
                     ) { p, labelTv ->
-                        val nextStr = (0.15f + p / 100f).coerceIn(0.15f, 1.0f)
-                        labelTv.text = "${(nextStr * 100).toInt()}%"
+                        val nextStr = (0.05f + p / 100f).coerceIn(0.05f, 1.0f)
+                        labelTv.text = "${(nextStr * 100f).roundToInt()}%"
                         if (!vibrationEnabled) {
                             setVibrationEnabled(true)
                             listener?.onVibrationEnabledChanged(true)
