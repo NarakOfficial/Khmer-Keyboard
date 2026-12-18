@@ -223,6 +223,9 @@ class FlickKeyboardView @JvmOverloads constructor(
 
     // Scrollable emoji panel state
     private val emojiViewportRect = RectF()
+    private val emojiRecentHeaderRect = RectF()
+    private val clearRecentEmojiBtnRect = RectF()
+    private var clearRecentEmojiTouchDown = false
     private val emojiItemRects = mutableListOf<Pair<String, RectF>>()
     private val emojiScroller = OverScroller(context)
     private var velocityTracker: VelocityTracker? = null
@@ -2005,6 +2008,17 @@ class FlickKeyboardView @JvmOverloads constructor(
         saveRecentEmojis()
     }
 
+    private fun clearRecentEmojis() {
+        loadRecentEmojis()
+        recentEmojis.clear()
+        saveRecentEmojis()
+        emojiScrollY = 0f
+        emojiMaxScrollPx = 0f
+        clearRecentEmojiTouchDown = false
+        buildLayoutRects()
+        invalidate()
+    }
+
     private fun getSupportedEmojis(catIndex: Int): List<String> {
         if (catIndex == 0) {
             loadRecentEmojis()
@@ -2313,6 +2327,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         suggestionRects.clear()
         emojiItemRects.clear()
         emojiViewportRect.setEmpty()
+        emojiRecentHeaderRect.setEmpty()
+        clearRecentEmojiBtnRect.setEmpty()
         if (width <= 0 || height <= 0) return
 
         val leftInset = paddingLeft.toFloat()
@@ -2355,15 +2371,29 @@ class FlickKeyboardView @JvmOverloads constructor(
                 keyRects.add(KeyRect(DualFlickKey("ecat_$idx", cat.icon, idx.toString(), role = KeyRole.EMOJI_CAT_TAB), tabRect))
             }
 
-            val viewportTop = kbTop + tabH + 4f * density
+            val emojis = getSupportedEmojis(activeEmojiCatIndex)
+            val showRecentHeader = activeEmojiCatIndex == 0 && emojis.isNotEmpty()
+            val recentHeaderH = if (showRecentHeader) 26f * density else 0f
+            val rawViewportTop = kbTop + tabH + 4f * density
+            val viewportTop = rawViewportTop + recentHeaderH
             val viewportBottom = (kbBottom - bottomH - 4f * density).coerceAtLeast(viewportTop + 1f)
+            if (showRecentHeader) {
+                emojiRecentHeaderRect.set(contentLeft, rawViewportTop, contentRight, viewportTop - 2f * density)
+                val pillW = if (isFloatingMode) 84f * density else 98f * density
+                val pillH = 21f * density
+                clearRecentEmojiBtnRect.set(
+                    (contentRight - pillW - 2f * density).coerceAtLeast(contentLeft + 80f * density),
+                    emojiRecentHeaderRect.centerY() - pillH * 0.5f,
+                    contentRight - 2f * density,
+                    emojiRecentHeaderRect.centerY() + pillH * 0.5f
+                )
+            }
             emojiViewportRect.set(contentLeft, viewportTop, contentRight, viewportBottom)
 
             val cols = 7
             val gridUsableW = (usableW - 6f * density).coerceAtLeast(cols.toFloat())
             val cellW = gridUsableW / cols
             val cellH = 44f * density
-            val emojis = getSupportedEmojis(activeEmojiCatIndex)
             emojis.forEachIndexed { idx, em ->
                 val r = idx / cols
                 val c = idx % cols
@@ -2935,6 +2965,65 @@ class FlickKeyboardView @JvmOverloads constructor(
         }
 
         if (mode == KeyboardMode.EMOJI && !emojiViewportRect.isEmpty) {
+            if (!emojiRecentHeaderRect.isEmpty && !clearRecentEmojiBtnRect.isEmpty) {
+                val savedAlign = emptyHintPaint.textAlign
+                val savedSize = emptyHintPaint.textSize
+                emptyHintPaint.textAlign = Paint.Align.LEFT
+                emptyHintPaint.textSize = if (isFloatingMode) 10f * density else 11f * density
+                val hdrLabel = if (isEnglishAppLang) "Recent Used (${emojiItemRects.size})" else "ប្រើថ្មីៗ (${emojiItemRects.size})"
+                val hdrY = emojiRecentHeaderRect.centerY() - (emptyHintPaint.descent() + emptyHintPaint.ascent()) / 2f
+                canvas.drawText(hdrLabel, emojiRecentHeaderRect.left + 6f * density, hdrY, emptyHintPaint)
+                emptyHintPaint.textAlign = savedAlign
+                emptyHintPaint.textSize = savedSize
+
+                if (clearRecentEmojiTouchDown) {
+                    canvas.save()
+                    canvas.scale(0.94f, 0.94f, clearRecentEmojiBtnRect.centerX(), clearRecentEmojiBtnRect.centerY())
+                }
+                val clrRad = clearRecentEmojiBtnRect.height() * 0.5f
+                canvas.drawRoundRect(
+                    clearRecentEmojiBtnRect,
+                    clrRad,
+                    clrRad,
+                    if (clearRecentEmojiTouchDown) keyPressedPaint else actionKeyPaint
+                )
+                if (isCustomTheme) {
+                    canvas.drawRoundRect(clearRecentEmojiBtnRect, clrRad, clrRad, customKeyBorderPaint)
+                }
+                val clearColor = Color.parseColor("#EF4444")
+                val clearText = if (isEnglishAppLang) "Clear Recent" else "សម្អាតថ្មីៗ"
+                val prevClrSize = quickTabTextPaint.textSize
+                val prevClrColor = quickTabTextPaint.color
+                val prevClrAlign = quickTabTextPaint.textAlign
+                quickTabTextPaint.textSize = if (isFloatingMode) 9f * density else 10f * density
+                quickTabTextPaint.color = clearColor
+                quickTabTextPaint.textAlign = Paint.Align.LEFT
+                val cIconSz = 11.5f * density
+                val cGap = 3.5f * density
+                val cTextW = quickTabTextPaint.measureText(clearText)
+                val cTotalW = (cIconSz + cGap + cTextW).coerceAtMost(clearRecentEmojiBtnRect.width() - 8f * density)
+                val cStartX = clearRecentEmojiBtnRect.centerX() - cTotalW * 0.5f
+                drawOneUiVectorIconOnCanvas(
+                    canvas,
+                    "delete_circle",
+                    cStartX,
+                    clearRecentEmojiBtnRect.centerY() - cIconSz * 0.5f,
+                    cIconSz,
+                    clearColor,
+                    quickIconStrokePaint,
+                    quickIconFillPaint,
+                    quickIconPath,
+                    quickIconRect
+                )
+                val cTextY = clearRecentEmojiBtnRect.centerY() - (quickTabTextPaint.descent() + quickTabTextPaint.ascent()) / 2f
+                canvas.drawText(clearText, cStartX + cIconSz + cGap, cTextY, quickTabTextPaint)
+                quickTabTextPaint.textSize = prevClrSize
+                quickTabTextPaint.color = prevClrColor
+                quickTabTextPaint.textAlign = prevClrAlign
+                if (clearRecentEmojiTouchDown) {
+                    canvas.restore()
+                }
+            }
             if (emojiItemRects.isEmpty() && activeEmojiCatIndex == 0) {
                 val emptyY = emojiViewportRect.centerY() - (emptyHintPaint.descent() + emptyHintPaint.ascent()) / 2f
                 val emptyText = if (isEnglishAppLang) "No recently used emojis yet" else "មិនទាន់មានរូបអារម្មណ៍ប្រើថ្មីៗទេ"
@@ -3216,6 +3305,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         floatingBarDragTracking = false
         quickTabTouchTracking = false
         pressedQuickTabIndex = -1
+        clearRecentEmojiTouchDown = false
         sugTouchTracking = false
         sugIsDragging = false
         pressedSuggestionIndex = -1
@@ -3702,10 +3792,6 @@ class FlickKeyboardView @JvmOverloads constructor(
                     if (wasPressedEdit && releasedEdit) {
                         triggerKeyFeedback(null)
                         if (quickTabWasPopupOpen && quickTabPrevEditMode) {
-                            dismissSettingsPanel(animate = true)
-                            isSettingsToolbarOpen = true
-                            isSettingsEditMode = false
-                            activeSettingsTabId = null
                             invalidate()
                         } else {
                             isSettingsToolbarOpen = true
@@ -3717,11 +3803,15 @@ class FlickKeyboardView @JvmOverloads constructor(
                         val tabId = quickSettingsTabRects[targetIdx].first
                         triggerKeyFeedback(null)
                         if (quickTabWasPopupOpen && !quickTabPrevEditMode && quickTabPrevActiveId == tabId) {
-                            dismissSettingsPanel(animate = true)
-                            isSettingsEditMode = false
-                            activeSettingsTabId = null
-                            rebuildSuggestionRects()
-                            invalidate()
+                            if (isSettingsToolbarOpen) {
+                                invalidate()
+                            } else {
+                                dismissSettingsPanel(animate = true)
+                                isSettingsEditMode = false
+                                activeSettingsTabId = null
+                                rebuildSuggestionRects()
+                                invalidate()
+                            }
                         } else {
                             val keepToolbar = isSettingsToolbarOpen
                             isSettingsEditMode = false
@@ -3811,6 +3901,35 @@ class FlickKeyboardView @JvmOverloads constructor(
                     return true
                 }
             }
+        }
+        if (clearRecentEmojiTouchDown) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    val inside = clearRecentEmojiBtnRect.contains(event.x, event.y)
+                    if (!inside) {
+                        clearRecentEmojiTouchDown = false
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val inside = clearRecentEmojiBtnRect.contains(event.x, event.y)
+                    clearRecentEmojiTouchDown = false
+                    if (inside) {
+                        triggerKeyFeedback(KeyRole.CHARACTER)
+                        clearRecentEmojis()
+                    } else {
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    clearRecentEmojiTouchDown = false
+                    invalidate()
+                    return true
+                }
+            }
+            return true
         }
         if (emojiTouchTracking) {
             when (event.actionMasked) {
@@ -4009,6 +4128,12 @@ class FlickKeyboardView @JvmOverloads constructor(
                 }
 
                 if (isSettingsToolbarOpen || isSettingsPanelShowing) {
+                    return true
+                }
+
+                if (mode == KeyboardMode.EMOJI && !clearRecentEmojiBtnRect.isEmpty && clearRecentEmojiBtnRect.contains(x, y)) {
+                    clearRecentEmojiTouchDown = true
+                    invalidate()
                     return true
                 }
 
