@@ -226,6 +226,11 @@ class FlickKeyboardView @JvmOverloads constructor(
     private val emojiRecentHeaderRect = RectF()
     private val clearRecentEmojiBtnRect = RectF()
     private var clearRecentEmojiTouchDown = false
+    private val emojiCatBarRects = mutableListOf<Pair<Int, RectF>>()
+    private var emojiCatBarTouchTracking = false
+    private var emojiCatBarDownX = 0f
+    private var emojiCatBarDownY = 0f
+    private var pressedEmojiCatBarIndex = -1
     private val emojiItemRects = mutableListOf<Pair<String, RectF>>()
     private val emojiScroller = OverScroller(context)
     private var velocityTracker: VelocityTracker? = null
@@ -2185,6 +2190,7 @@ class FlickKeyboardView @JvmOverloads constructor(
         quickSettingsTabRects.clear()
         idleSettingsTabRects.clear()
         targetSettingsTabRects.clear()
+        emojiCatBarRects.clear()
         settingsEditBtnRect.setEmpty()
         addWordBarPillRect.setEmpty()
         addWordSaveBtnRect.setEmpty()
@@ -2281,6 +2287,22 @@ class FlickKeyboardView @JvmOverloads constructor(
             return
         }
 
+        if (!isSettingsPanelShowing && mode == KeyboardMode.EMOJI) {
+            sugMaxScrollX = 0f
+            sugScrollX = 0f
+            val cats = KhmerFlickLayout.samsungEmojiCategories
+            val catGap = if (isFloatingMode) 2f * density else 3f * density
+            val totalCatGap = catGap * (cats.size - 1).coerceAtLeast(0)
+            val catW = ((sugUsableW - totalCatGap) / cats.size.coerceAtLeast(1)).coerceAtLeast(1f)
+            var curX = sugStart
+            cats.forEachIndexed { idx, _ ->
+                val rightX = if (idx == cats.lastIndex) contentRight else curX + catW
+                emojiCatBarRects.add(idx to RectF(curX, pillTop, rightX, pillBot))
+                curX = rightX + catGap
+            }
+            return
+        }
+
         if (!isSettingsPanelShowing && suggestions.isNotEmpty()) {
             sugTextPaint.textSize = suggestionPaint.textSize
             val gap = 4f * density
@@ -2356,25 +2378,11 @@ class FlickKeyboardView @JvmOverloads constructor(
         val kbHeight = (kbBottom - kbTop).coerceAtLeast(1f)
 
         if (mode == KeyboardMode.EMOJI) {
-            val cats = KhmerFlickLayout.samsungEmojiCategories
-            val tabH = (kbHeight * 0.16f).coerceIn(34f * density, 44f * density)
             val bottomH = (kbHeight * 0.20f).coerceIn(40f * density, 54f * density)
-
-            val tabW = usableW / cats.size.coerceAtLeast(1)
-            cats.forEachIndexed { idx, cat ->
-                val tabRect = RectF(
-                    contentLeft + idx * tabW + keyGapPx / 2f,
-                    kbTop + keyGapPx / 2f,
-                    contentLeft + (idx + 1) * tabW - keyGapPx / 2f,
-                    kbTop + tabH - keyGapPx / 2f
-                )
-                keyRects.add(KeyRect(DualFlickKey("ecat_$idx", cat.icon, idx.toString(), role = KeyRole.EMOJI_CAT_TAB), tabRect))
-            }
-
             val emojis = getSupportedEmojis(activeEmojiCatIndex)
             val showRecentHeader = activeEmojiCatIndex == 0 && emojis.isNotEmpty()
             val recentHeaderH = if (showRecentHeader) 26f * density else 0f
-            val rawViewportTop = kbTop + tabH + 4f * density
+            val rawViewportTop = kbTop
             val viewportTop = rawViewportTop + recentHeaderH
             val viewportBottom = (kbBottom - bottomH - 4f * density).coerceAtLeast(viewportTop + 1f)
             if (showRecentHeader) {
@@ -2756,6 +2764,36 @@ class FlickKeyboardView @JvmOverloads constructor(
                 quickIconPath,
                 quickIconRect
             )
+        } else if (!isSettingsToolbarOpen && !isSettingsPanelShowing && animP <= 0.01f && mode == KeyboardMode.EMOJI && emojiCatBarRects.isNotEmpty() && !sugViewportRect.isEmpty) {
+            canvas.save()
+            canvas.clipRect(sugViewportRect)
+            val cats = KhmerFlickLayout.samsungEmojiCategories
+            val catRadius = minOf(radiusPx, 10f * density)
+            val prevEmojiSize = emojiTextPaint.textSize
+            emojiTextPaint.textSize = if (isFloatingMode) 13.5f * density else 15.5f * density
+            emojiCatBarRects.forEach { (catIdx, rect) ->
+                val isSelected = catIdx == activeEmojiCatIndex
+                val isPressed = catIdx == pressedEmojiCatBarIndex
+                if (isPressed) {
+                    canvas.save()
+                    canvas.scale(0.92f, 0.92f, rect.centerX(), rect.centerY())
+                }
+                val bgPaint = if (isSelected || isPressed) keyPressedPaint else actionKeyPaint
+                canvas.drawRoundRect(rect, catRadius, catRadius, bgPaint)
+                if (isCustomTheme && !isSelected) {
+                    canvas.drawRoundRect(rect, catRadius, catRadius, customKeyBorderPaint)
+                }
+                val iconStr = cats.getOrNull(catIdx)?.icon ?: ""
+                if (iconStr.isNotEmpty()) {
+                    val iconY = rect.centerY() - (emojiTextPaint.descent() + emojiTextPaint.ascent()) / 2f
+                    canvas.drawText(iconStr, rect.centerX(), iconY, emojiTextPaint)
+                }
+                if (isPressed) {
+                    canvas.restore()
+                }
+            }
+            emojiTextPaint.textSize = prevEmojiSize
+            canvas.restore()
         } else if (!isSettingsToolbarOpen && !isSettingsPanelShowing && animP <= 0.01f && suggestionRects.isNotEmpty() && !sugViewportRect.isEmpty) {
             canvas.save()
             canvas.clipRect(sugViewportRect)
@@ -3305,6 +3343,8 @@ class FlickKeyboardView @JvmOverloads constructor(
         floatingBarDragTracking = false
         quickTabTouchTracking = false
         pressedQuickTabIndex = -1
+        emojiCatBarTouchTracking = false
+        pressedEmojiCatBarIndex = -1
         clearRecentEmojiTouchDown = false
         sugTouchTracking = false
         sugIsDragging = false
@@ -3834,6 +3874,55 @@ class FlickKeyboardView @JvmOverloads constructor(
                 else -> return true
             }
         }
+        if (emojiCatBarTouchTracking) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    val movedDist = abs(event.x - emojiCatBarDownX) + abs(event.y - emojiCatBarDownY)
+                    if (isFloatingMode && movedDist > touchSlop) {
+                        emojiCatBarTouchTracking = false
+                        pressedEmojiCatBarIndex = -1
+                        floatingBarDragTracking = true
+                        listener?.onFloatingBarDragStart(event.rawX, event.rawY)
+                        invalidate()
+                        return true
+                    }
+                    val hitIdx = emojiCatBarRects.indexOfFirst { it.second.contains(event.x, event.y) }
+                    val newCatIdx = if (hitIdx >= 0) emojiCatBarRects[hitIdx].first else -1
+                    if (newCatIdx != pressedEmojiCatBarIndex) {
+                        pressedEmojiCatBarIndex = newCatIdx
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val hitIdx = emojiCatBarRects.indexOfFirst { it.second.contains(event.x, event.y) }
+                    val releasedCatIdx = if (hitIdx >= 0) emojiCatBarRects[hitIdx].first else -1
+                    val targetCatIdx = if (pressedEmojiCatBarIndex >= 0 && pressedEmojiCatBarIndex == releasedCatIdx) {
+                        pressedEmojiCatBarIndex
+                    } else {
+                        -1
+                    }
+                    emojiCatBarTouchTracking = false
+                    pressedEmojiCatBarIndex = -1
+                    if (targetCatIdx >= 0) {
+                        triggerKeyFeedback(KeyRole.EMOJI_CAT_TAB)
+                        activeEmojiCatIndex = targetCatIdx
+                        emojiScrollY = 0f
+                        emojiScroller.abortAnimation()
+                        buildLayoutRects()
+                    }
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    emojiCatBarTouchTracking = false
+                    pressedEmojiCatBarIndex = -1
+                    invalidate()
+                    return true
+                }
+                else -> return true
+            }
+        }
         if (sugTouchTracking) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
@@ -4086,6 +4175,17 @@ class FlickKeyboardView @JvmOverloads constructor(
                         return true
                     }
                     return true
+                }
+                if (!isAddSavedWordMode && !isSettingsToolbarOpen && !isSettingsPanelShowing && mode == KeyboardMode.EMOJI && emojiCatBarRects.isNotEmpty() && sugViewportRect.contains(x, y)) {
+                    val hitIdx = emojiCatBarRects.indexOfFirst { it.second.contains(x, y) }
+                    if (hitIdx >= 0) {
+                        emojiCatBarTouchTracking = true
+                        emojiCatBarDownX = x
+                        emojiCatBarDownY = y
+                        pressedEmojiCatBarIndex = emojiCatBarRects[hitIdx].first
+                        invalidate()
+                        return true
+                    }
                 }
                 if (!isAddSavedWordMode && !isSettingsToolbarOpen && !isSettingsPanelShowing && suggestionRects.isNotEmpty() && sugViewportRect.contains(x, y)) {
                     if (!sugScroller.isFinished) {
